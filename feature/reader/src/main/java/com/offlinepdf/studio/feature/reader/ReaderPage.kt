@@ -1,3 +1,11 @@
+@file:OptIn(
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class,
+    kotlinx.coroutines.FlowPreview::class
+)
+
 package com.offlinepdf.studio.feature.reader
 
 import android.graphics.Bitmap

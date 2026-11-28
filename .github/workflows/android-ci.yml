@@ -35,6 +35,15 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Compile (prints Kotlin errors clearly)
+        run: |
+          set -o pipefail
+          gradle compileDebugKotlin --console=plain --continue 2>&1 | tee build.log || {
+            echo "================ KOTLIN / BUILD ERRORS ================"
+            grep -E "^e: |error:|Unresolved|FAILED|What went wrong" -A3 build.log | head -150
+            exit 1
+          }
+
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
 

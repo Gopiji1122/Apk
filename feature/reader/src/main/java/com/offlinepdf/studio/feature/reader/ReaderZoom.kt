@@ -1,3 +1,11 @@
+@file:OptIn(
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class,
+    kotlinx.coroutines.FlowPreview::class
+)
+
 package com.offlinepdf.studio.feature.reader
 
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -187,16 +195,21 @@ fun Modifier.readerZoomGestures(
                     zoom.pinch(z, event.calculateCentroid(useCurrent = true), pan)
                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                 } else if (pressed == 1 && zoom.isZoomed && !multi) {
-                    val change = event.changes.firstOrNull { it.pressed } ?: continue
-                    tracker.addPosition(change.uptimeMillis, change.position)
-                    var pan = event.calculatePan()
-                    if (!pastSlop) {
-                        accumulated += pan
-                        if (accumulated.getDistance() > slop) { pastSlop = true; pan = accumulated }
-                    }
-                    if (pastSlop) {
-                        zoom.panBy(pan, scroller)
-                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    val change = event.changes.firstOrNull { it.pressed }
+                    if (change != null) {
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        var pan = event.calculatePan()
+                        if (!pastSlop) {
+                            accumulated += pan
+                            if (accumulated.getDistance() > slop) {
+                                pastSlop = true
+                                pan = accumulated
+                            }
+                        }
+                        if (pastSlop) {
+                            zoom.panBy(pan, scroller)
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
                     }
                 }
             } while (event.changes.any { it.pressed })

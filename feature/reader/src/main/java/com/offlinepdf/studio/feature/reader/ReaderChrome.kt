@@ -1,3 +1,11 @@
+@file:OptIn(
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class,
+    kotlinx.coroutines.FlowPreview::class
+)
+
 package com.offlinepdf.studio.feature.reader
 
 import android.graphics.Bitmap
@@ -292,21 +300,26 @@ private fun OverflowMenu(
     Box {
         HeaderIcon(Icons.Outlined.MoreVert, stringResource(R.string.cd_menu), { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            @Composable
-            fun item(label: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    leadingIcon = { Icon(icon, null) },
-                    onClick = { open = false; action() }
-                )
-            }
-            item(R.string.menu_view_options, Icons.Outlined.Tune, onViewOptions)
-            item(R.string.menu_copy_text, Icons.Outlined.ContentCopy, onCopyText)
-            item(R.string.menu_save, Icons.Outlined.Download, onSave)
-            item(R.string.menu_share, Icons.Outlined.Share, onShare)
-            item(R.string.menu_info, Icons.Outlined.Info, onInfo)
+            MenuEntry(R.string.menu_view_options, Icons.Outlined.Tune) { open = false; onViewOptions() }
+            MenuEntry(R.string.menu_copy_text, Icons.Outlined.ContentCopy) { open = false; onCopyText() }
+            MenuEntry(R.string.menu_save, Icons.Outlined.Download) { open = false; onSave() }
+            MenuEntry(R.string.menu_share, Icons.Outlined.Share) { open = false; onShare() }
+            MenuEntry(R.string.menu_info, Icons.Outlined.Info) { open = false; onInfo() }
         }
     }
+}
+
+@Composable
+private fun MenuEntry(
+    label: Int,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = { Text(stringResource(label)) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = onClick
+    )
 }
 
 /** Always-visible-with-controls page chip; tap to jump to a page. */
