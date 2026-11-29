@@ -1,4 +1,4 @@
-name: Build OneShot Phase 1.5 Debug APK
+name: Build OneShot Phase 2 Debug APK
 on: [push, workflow_dispatch]
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
       - run: gradle assembleDebug
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: phase1-5-latest
-          name: OneShot Camera Phase 1.5 Debug APK (Latest)
+          tag_name: phase2-latest
+          name: OneShot Camera Phase 2 Debug APK (Latest)
           make_latest: true
           files: app/build/outputs/apk/debug/app-debug.apk

@@ -1,0 +1,7 @@
+# Known Limitations & Unresolved Platform Constraints (OnePlus 8 IN2011)
+
+1. **Auxiliary Lenses Locked by OxygenOS 13.1:** OnePlus restricts `cameraIdList` to `0` (rear main IMX586) and `1` (front) for standard third-party application IDs; ultrawide and macro physical IDs are not exposed without whitelisted system package names or root.
+2. **12MP Binned RAW Ceiling:** The IMX586 HAL exposes `4000x3000` (12MP 2x2 binned) `RAW_SENSOR`; full 48MP Quad-Bayer remosaiced RAW is not exposed via standard Camera2 streams.
+3. **Approximate Focus Distance Calibration:** `LENS_INFO_FOCUS_DISTANCE_CALIBRATION` is `APPROXIMATE` on OnePlus 8, meaning diopter values (`0D` to `10D`) control the VCM lens position reliably once settled (`LENS_STATE_STATIONARY`), but do not map to exact metric distances.
+4. **DNG File Reader Scope:** The built-in C++ DNG reader supports uncompressed 16-bit Bayer DNGs (including all DNGs produced by Android `DngCreator` / OneShot Camera). Lossy JPEG-compressed or tiled DNGs from external cameras are safely detected and rejected with a structured error message rather than crashing.
+5. **CPU NEON vs GPU Shader Execution:** Phase 2 executes the 15-stage pipeline and tile registration in optimized multi-threaded C++17 NDK so intermediate stages (Basic Demosaic, Color-Corrected, Final) can be inspected bit-accurately; GPU Vulkan/OpenGL ES acceleration is reserved for Phase 3 real-time viewfinder/HDR processing.

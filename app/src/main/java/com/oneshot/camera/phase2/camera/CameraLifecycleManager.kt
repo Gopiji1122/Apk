@@ -1,4 +1,4 @@
-package com.oneshot.camera.phase15.camera
+package com.oneshot.camera.phase2.camera
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -12,27 +12,20 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
 import android.view.Surface
-import com.oneshot.camera.phase15.model.CameraLifecycleState
-import com.oneshot.camera.phase15.model.LifecycleLogEntry
-import com.oneshot.camera.phase15.model.StreamProfile
+import com.oneshot.camera.phase2.model.CameraLifecycleState
+import com.oneshot.camera.phase2.model.StreamProfile
 import java.util.concurrent.*
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Serialized, deadlock-free Camera2 lifecycle manager.
- *
- * Key architectural guarantees:
- * 1. commandExecutor runs high-level open/configure/capture/close steps serially.
- * 2. callbackThread / callbackHandler / callbackExecutor receive all HAL callbacks on an
- *    independent thread so waiting on CompletableFutures in commandExecutor NEVER deadlocks.
- * 3. imageThread / imageHandler drain ImageReaders without stalling Camera2 callbacks.
- * 4. closeCameraSync() closes CaptureSession BEFORE CameraDevice and awaits onClosed().
+ * Preserved Phase 1.5 three-thread Camera2 lifecycle manager:
+ * - commandExecutor: serializes open/configure/capture/close commands
+ * - callbackThread / callbackHandler: receives HAL callbacks independently (zero deadlocks)
+ * - imageThread / imageHandler: drains ImageReaders without blocking Camera2 callbacks
  */
 class CameraLifecycleManager(
     context: Context,
-    private val onStateChanged: (CameraLifecycleState, String) -> Unit,
-    private val onLifecycleLog: (LifecycleLogEntry) -> Unit
+    private val onStateChanged: (CameraLifecycleState, String) -> Unit
 ) {
     val cameraManager: CameraManager =
         context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -43,7 +36,7 @@ class CameraLifecycleManager(
 
     private val callbackThread = HandlerThread("OneShot-CamCbThread").apply { start() }
     val callbackHandler: Handler = Handler(callbackThread.looper)
-    val callbackExecutor: Executor = Executor { runnable -> callbackHandler.post(runnable) }
+    val callbackExecutor: Executor = Executor { r -> callbackHandler.post(r) }
 
     private val imageThread = HandlerThread("OneShot-ImgThread").apply { start() }
     val imageHandler: Handler = Handler(imageThread.looper)
@@ -51,7 +44,6 @@ class CameraLifecycleManager(
     private val stateRef = AtomicReference(CameraLifecycleState.CLOSED)
 
     @Volatile private var activeCameraId: String? = null
-    @Volatile private var activeProfile: StreamProfile? = null
     @Volatile private var activeDevice: CameraDevice? = null
     @Volatile private var activeSession: CameraCaptureSession? = null
     @Volatile private var activeSurface: Surface? = null
@@ -64,16 +56,11 @@ class CameraLifecycleManager(
     @Volatile var rawReader: ImageReader? = null
         private set
 
-    private val previewFrameCounter = AtomicInteger(0)
-    @Volatile private var countPreviewFrames = false
-
-    val currentState: CameraLifecycleState get() = stateRef.get()
     val currentCameraId: String? get() = activeCameraId
 
     private fun transition(camId: String, next: CameraLifecycleState, note: String) {
-        val prev = stateRef.getAndSet(next)
+        stateRef.set(next)
         onStateChanged(next, "Cam $camId: $note")
-        onLifecycleLog(LifecycleLogEntry(System.currentTimeMillis(), camId, prev, next, note))
     }
 
     fun getCharacteristics(cameraId: String): CameraCharacteristics =
@@ -84,21 +71,15 @@ class CameraLifecycleManager(
         return map?.getOutputSizes(format)?.maxByOrNull { it.width * it.height }
     }
 
-    /**
-     * Opens [cameraId] with [profile] and [previewSurface] on commandExecutor.
-     * Always closes any existing session/device cleanly first and awaits HAL onClosed().
-     */
     @SuppressLint("MissingPermission")
     fun openSessionSync(
         cameraId: String,
         profile: StreamProfile,
         previewSurface: Surface?,
-        bufferCapacity: Int = 3
-    ): Pair<Long, Long> {
-        closeCameraSync("Reconfiguring for Cam $cameraId ($profile)")
-
-        val openStart = System.nanoTime()
-        transition(cameraId, CameraLifecycleState.OPENING, "Opening camera ($profile)")
+        bufferCapacity: Int = 4
+    ) {
+        closeCameraSync("Reconfiguring Cam $cameraId ($profile)")
+        transition(cameraId, CameraLifecycleState.OPENING, "Opening ($profile)")
 
         val chars = getCharacteristics(cameraId)
         val jpegSize = maxSizeForFormat(cameraId, ImageFormat.JPEG)
@@ -118,7 +99,6 @@ class CameraLifecycleManager(
                 ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
             if (!hasRaw || rawSize == null) {
                 cleanupReaders()
-                transition(cameraId, CameraLifecycleState.ERROR, "RAW_SENSOR unsupported in characteristics")
                 throw IllegalStateException("RAW_SENSOR unsupported on Cam $cameraId")
             }
             rawReader = ImageReader.newInstance(rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, bufferCapacity)
@@ -132,31 +112,30 @@ class CameraLifecycleManager(
             override fun onOpened(camera: CameraDevice) {
                 activeDevice = camera
                 activeCameraId = cameraId
-                transition(cameraId, CameraLifecycleState.OPEN, "CameraDevice opened")
+                transition(cameraId, CameraLifecycleState.OPEN, "Opened")
                 openedFuture.complete(camera)
             }
 
             override fun onDisconnected(camera: CameraDevice) {
-                transition(cameraId, CameraLifecycleState.CLOSING, "onDisconnected callback")
                 runCatching { camera.close() }
                 if (activeDevice === camera) {
                     activeDevice = null
                     activeSession = null
                 }
-                openedFuture.completeExceptionally(IllegalStateException("Camera $cameraId disconnected"))
+                openedFuture.completeExceptionally(IllegalStateException("Disconnected"))
                 closedFuture.complete(Unit)
-                transition(cameraId, CameraLifecycleState.CLOSED, "Disconnected & closed")
+                transition(cameraId, CameraLifecycleState.CLOSED, "Disconnected")
             }
 
             override fun onError(camera: CameraDevice, error: Int) {
-                transition(cameraId, CameraLifecycleState.ERROR, "onError code=$error")
                 runCatching { camera.close() }
                 if (activeDevice === camera) {
                     activeDevice = null
                     activeSession = null
                 }
-                openedFuture.completeExceptionally(IllegalStateException("Camera $cameraId error $error"))
+                openedFuture.completeExceptionally(IllegalStateException("Error $error"))
                 closedFuture.complete(Unit)
+                transition(cameraId, CameraLifecycleState.ERROR, "Error $error")
             }
 
             override fun onClosed(camera: CameraDevice) {
@@ -165,7 +144,7 @@ class CameraLifecycleManager(
                     activeSession = null
                 }
                 closedFuture.complete(Unit)
-                transition(cameraId, CameraLifecycleState.CLOSED, "HAL onClosed confirmed")
+                transition(cameraId, CameraLifecycleState.CLOSED, "Closed")
             }
         })
 
@@ -173,12 +152,10 @@ class CameraLifecycleManager(
             openedFuture.get(4, TimeUnit.SECONDS)
         } catch (e: Exception) {
             cleanupReaders()
-            throw IllegalStateException("Failed to open Cam $cameraId: ${e.cause?.message ?: e.message}", e)
+            throw IllegalStateException("Open failed: ${e.cause?.message ?: e.message}", e)
         }
-        val openElapsedMs = (System.nanoTime() - openStart) / 1_000_000L
 
-        // Configure CaptureSession
-        transition(cameraId, CameraLifecycleState.CONFIGURING, "Creating session ($profile)")
+        transition(cameraId, CameraLifecycleState.CONFIGURING, "Configuring session")
         val surfaces = mutableListOf<Surface>()
         if (previewSurface != null && previewSurface.isValid) {
             surfaces.add(previewSurface)
@@ -187,11 +164,6 @@ class CameraLifecycleManager(
         jpegReader?.surface?.let { surfaces.add(it) }
         yuvReader?.surface?.let { surfaces.add(it) }
         rawReader?.surface?.let { surfaces.add(it) }
-
-        if (surfaces.isEmpty()) {
-            closeCameraSync("No valid surfaces available")
-            throw IllegalStateException("No valid surfaces to configure session")
-        }
 
         val sessionFuture = CompletableFuture<CameraCaptureSession>()
         val stateCb = object : CameraCaptureSession.StateCallback() {
@@ -202,22 +174,18 @@ class CameraLifecycleManager(
                     return
                 }
                 activeSession = session
-                activeProfile = profile
                 sessionFuture.complete(session)
             }
 
             override fun onConfigureFailed(session: CameraCaptureSession) {
-                sessionFuture.completeExceptionally(
-                    IllegalStateException("Session onConfigureFailed for $profile on Cam $cameraId")
-                )
+                sessionFuture.completeExceptionally(IllegalStateException("Session configure failed ($profile)"))
             }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val outConfigs = surfaces.map { OutputConfiguration(it) }
             val sessionConfig = SessionConfiguration(
                 SessionConfiguration.SESSION_REGULAR,
-                outConfigs,
+                surfaces.map { OutputConfiguration(it) },
                 callbackExecutor,
                 stateCb
             )
@@ -230,70 +198,55 @@ class CameraLifecycleManager(
         val session = try {
             sessionFuture.get(4, TimeUnit.SECONDS)
         } catch (e: Exception) {
-            closeCameraSync("Session config failed: ${e.cause?.message ?: e.message}")
-            throw IllegalStateException(e.cause?.message ?: e.message ?: "Session config failed", e)
+            closeCameraSync("Session config error")
+            throw IllegalStateException(e.cause?.message ?: e.message ?: "Session failed", e)
         }
 
         if (previewSurface != null && previewSurface.isValid) {
             startRepeatingPreview(device, session, previewSurface)
         }
-        transition(cameraId, CameraLifecycleState.READY, "Session READY ($profile)")
-        return openElapsedMs to System.nanoTime()
+        transition(cameraId, CameraLifecycleState.READY, "READY ($profile)")
     }
 
     fun startRepeatingPreview(
         device: CameraDevice = activeDevice ?: throw IllegalStateException("No open device"),
         session: CameraCaptureSession = activeSession ?: throw IllegalStateException("No active session"),
-        surface: Surface = activeSurface ?: throw IllegalStateException("No preview surface")
+        surface: Surface = activeSurface ?: throw IllegalStateException("No preview surface"),
+        manualFocusDiopter: Float? = null,
+        onFrameResult: ((TotalCaptureResult) -> Unit)? = null
     ) {
         if (!surface.isValid) return
         val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
             addTarget(surface)
             set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
             set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+            if (manualFocusDiopter != null) {
+                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                set(CaptureRequest.LENS_FOCUS_DISTANCE, manualFocusDiopter)
+            } else {
+                set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            }
         }
         session.setRepeatingRequest(
             req.build(),
-            object : CameraCaptureSession.CaptureCallback() {
-                override fun onCaptureCompleted(
-                    s: CameraCaptureSession,
-                    r: CaptureRequest,
-                    result: TotalCaptureResult
-                ) {
-                    if (countPreviewFrames) {
-                        previewFrameCounter.incrementAndGet()
+            if (onFrameResult != null) {
+                object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) {
+                        onFrameResult(result)
                     }
                 }
-            },
+            } else null,
             callbackHandler
         )
     }
 
-    fun measurePreviewFpsSync(durationMs: Long = 2500L): Pair<Int, Double> {
-        previewFrameCounter.set(0)
-        countPreviewFrames = true
-        val t0 = System.nanoTime()
-        Thread.sleep(durationMs)
-        countPreviewFrames = false
-        val elapsedSec = (System.nanoTime() - t0) / 1_000_000_000.0
-        val frames = previewFrameCounter.get()
-        val fps = if (elapsedSec > 0.0) frames / elapsedSec else 0.0
-        return frames to fps
-    }
-
     fun requireReadySession(): Pair<CameraDevice, CameraCaptureSession> {
-        val dev = activeDevice ?: throw IllegalStateException("CameraDevice is closed or null")
-        val sess = activeSession ?: throw IllegalStateException("CameraCaptureSession is closed or null")
+        val dev = activeDevice ?: throw IllegalStateException("CameraDevice closed or null")
+        val sess = activeSession ?: throw IllegalStateException("CameraCaptureSession closed or null")
         return dev to sess
     }
 
-    /**
-     * Closes CaptureSession first, then CameraDevice, and awaits HAL onClosed()
-     * so subsequent camera opens never collide with an in-flight close.
-     */
-    fun closeCameraSync(reason: String = "Explicit close"): Long {
-        val closeStart = System.nanoTime()
+    fun closeCameraSync(reason: String = "Close") {
         val camId = activeCameraId ?: "none"
         val dev = activeDevice
         val sess = activeSession
@@ -302,31 +255,24 @@ class CameraLifecycleManager(
         if (dev == null && sess == null) {
             cleanupReaders()
             stateRef.set(CameraLifecycleState.CLOSED)
-            return 0L
+            return
         }
 
-        transition(camId, CameraLifecycleState.CLOSING, "Closing session then device ($reason)")
-
+        transition(camId, CameraLifecycleState.CLOSING, "Closing ($reason)")
         if (sess != null) {
             runCatching { sess.stopRepeating() }
             runCatching { sess.abortCaptures() }
             runCatching { sess.close() }
             activeSession = null
         }
-
         if (dev != null) {
             runCatching { dev.close() }
             activeDevice = null
             runCatching { closedFut?.get(3, TimeUnit.SECONDS) }
         }
-
         cleanupReaders()
-        activeProfile = null
         deviceClosedFuture = null
-        if (stateRef.get() != CameraLifecycleState.CLOSED) {
-            transition(camId, CameraLifecycleState.CLOSED, "Closed ($reason)")
-        }
-        return (System.nanoTime() - closeStart) / 1_000_000L
+        stateRef.set(CameraLifecycleState.CLOSED)
     }
 
     private fun cleanupReaders() {
@@ -340,7 +286,7 @@ class CameraLifecycleManager(
 
     fun shutdownExecutors() {
         runCatching {
-            commandExecutor.submit { closeCameraSync("App shutdown") }.get(3, TimeUnit.SECONDS)
+            commandExecutor.submit { closeCameraSync("Shutdown") }.get(3, TimeUnit.SECONDS)
         }
         commandExecutor.shutdownNow()
         callbackThread.quitSafely()
