@@ -1,63 +1,24 @@
 plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.hilt.android)
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
-    namespace = "com.offlinepdf.studio"
+    namespace = "com.oneshot.camera.diag"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.offlinepdf.studio"
+        applicationId = "com.oneshot.camera.diag"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "5.1.0-ui-polish"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resourceConfigurations += listOf("en", "hi")
-
-        // Prioritize ARM64 for modern Android phones (e.g., OnePlus 8 / Snapdragon 865).
-        // Add "armeabi-v7a" or "x86_64" only if building for 32-bit devices or emulators.
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
-    }
-
-    signingConfigs {
-        create("personal") {
-            val envPath = System.getenv("RELEASE_KEYSTORE_PATH")
-            if (!envPath.isNullOrBlank()) {
-                storeFile = file(envPath)
-                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-            } else {
-                storeFile = file("personal-signing.keystore")
-                storePassword = "offlinepdf2026"
-                keyAlias = "offlinepdf"
-                keyPassword = "offlinepdf2026"
-            }
-        }
+        versionCode = 1
+        versionName = "1.0-phase1-diag"
     }
 
     buildTypes {
-        debug {
-            applicationIdSuffix = ".debug"
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("personal")
-        }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            signingConfig = signingConfigs.getByName("personal")
+            isMinifyEnabled = false
         }
     }
 
@@ -65,54 +26,22 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
+
     buildFeatures {
         compose = true
-        buildConfig = true
-    }
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
     }
 }
 
 dependencies {
-    implementation(project(":core:common"))
-    implementation(project(":core:design-system"))
-    implementation(project(":core:database"))
-    implementation(project(":core:storage"))
-    implementation(project(":core:pdf"))
-    implementation(project(":core:image-processing"))
-    implementation(project(":core:ocr"))
-
-    implementation(project(":feature:home"))
-    implementation(project(":feature:files"))
-    implementation(project(":feature:reader"))
-    implementation(project(":feature:scanner"))
-    implementation(project(":feature:tools"))
-    implementation(project(":feature:settings"))
-
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.activity.compose)
-
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.compose.animation)
-    implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.hilt.navigation.compose)
-
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
-
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.material3:material3")
 }
