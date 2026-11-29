@@ -139,7 +139,6 @@ class MainActivity : ComponentActivity() {
                                 rawValidations.removeAll { it.cameraId == targetCam }
                                 rawValidations.add(rep)
                             }
-                            // Re-open originally selected camera if different
                             if (targetCam != selectedCamId) {
                                 lifecycleManager.openSessionSync(selectedCamId, StreamProfile.PREVIEW_JPEG, previewSurface)
                             }
@@ -171,7 +170,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onRunFullAutomatedSweep = {
                         runAsyncTask("Running Full Phase 1.5 Automated Validation Suite...") {
-                            // 1. Validate Rear Cam 0 & Front Cam 1 RAW
                             for (cid in camIds) {
                                 runOnUiThread { statusBanner.value = "Step 1/4: RAW validation Cam $cid..." }
                                 val r = rawValidator.validateCameraRawSync(cid, previewSurface)
@@ -180,14 +178,12 @@ class MainActivity : ComponentActivity() {
                                     rawValidations.add(r)
                                 }
                             }
-                            // 2. Manual controls on Cam 0
                             runOnUiThread { statusBanner.value = "Step 2/4: Manual controls Cam 0..." }
                             val manualItems = manualTester.runFullManualSuiteSync("0", previewSurface)
                             runOnUiThread {
                                 manualChecks.clear()
                                 manualChecks.addAll(manualItems)
                             }
-                            // 3. Burst suite on Cam 0
                             val burstSpecs = listOf(
                                 "JPEG" to 3,
                                 "JPEG" to 5,
@@ -202,7 +198,6 @@ class MainActivity : ComponentActivity() {
                                 val b = burstTester.runBurstSync("0", fmt, cnt, previewSurface)
                                 runOnUiThread { burstReports.add(b) }
                             }
-                            // 4. Reliability & 20-cycle perf on Cam 0
                             runOnUiThread { statusBanner.value = "Step 4/4: Reliability & 20-cycle perf on Cam 0..." }
                             val perf = reliabilityTester.runFullReliabilityAndPerfSync("0", previewSurface)
                             runOnUiThread {

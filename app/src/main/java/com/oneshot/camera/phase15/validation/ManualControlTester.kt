@@ -31,7 +31,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
                 )
                 continue
             }
-            val res = captureWithCustomRequest(cameraId, previewSurface) {
+            val res = captureWithCustomRequest(previewSurface) {
                 set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                 set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                 set(CaptureRequest.SENSOR_SENSITIVITY, targetIso)
@@ -72,7 +72,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
                 )
                 continue
             }
-            val res = captureWithCustomRequest(cameraId, previewSurface) {
+            val res = captureWithCustomRequest(previewSurface) {
                 set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                 set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                 set(CaptureRequest.SENSOR_SENSITIVITY, 200)
@@ -109,7 +109,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
                 )
                 continue
             }
-            val res = captureWithCustomRequest(cameraId, previewSurface) {
+            val res = captureWithCustomRequest(previewSurface) {
                 set(CaptureRequest.CONTROL_AWB_MODE, mode)
             }
             val actualMode = res.get(CaptureResult.CONTROL_AWB_MODE)
@@ -127,7 +127,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
             )
         }
         if (awbModes.contains(CaptureRequest.CONTROL_AWB_MODE_OFF)) {
-            val res = captureWithCustomRequest(cameraId, previewSurface) {
+            val res = captureWithCustomRequest(previewSurface) {
                 set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
                 set(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
                 set(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(2.10f, 1.00f, 1.00f, 1.65f))
@@ -161,7 +161,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
             )
         } else {
             for (diopter in listOf(0.0f, 3.0f, 8.0f)) {
-                val res = captureWithCustomRequest(cameraId, previewSurface) {
+                val res = captureWithCustomRequest(previewSurface) {
                     set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
                     set(CaptureRequest.LENS_FOCUS_DISTANCE, diopter)
                 }
@@ -186,7 +186,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
         val aeRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
         if (aeRange != null && aeRange.contains(-6) && aeRange.contains(6)) {
             for (evSteps in listOf(-6, 0, 6)) {
-                val res = captureWithCustomRequest(cameraId, previewSurface) {
+                val res = captureWithCustomRequest(previewSurface) {
                     set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
                     set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, evSteps)
                 }
@@ -214,7 +214,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
                 CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF,
                 CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON
             )) {
-                val res = captureWithCustomRequest(cameraId, previewSurface) {
+                val res = captureWithCustomRequest(previewSurface) {
                     set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, mode)
                 }
                 val actualOis = res.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)
@@ -237,27 +237,24 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
             )
         }
 
-        // Restore default preview
         lifecycle.startRepeatingPreview()
         return results
     }
 
     private fun captureWithCustomRequest(
-        cameraId: String,
         previewSurface: Surface?,
         configure: CaptureRequest.Builder.() -> Unit
     ): TotalCaptureResult {
         val (device, session) = lifecycle.requireReadySession()
         val jpegReader = lifecycle.jpegReader ?: throw IllegalStateException("JPEG reader missing")
 
-        // Drain any stale image
         runCatching { jpegReader.acquireLatestImage()?.close() }
 
         val imageFuture = CompletableFuture<Boolean>()
         jpegReader.setOnImageAvailableListener({ r ->
             runCatching { r.acquireLatestImage()?.close() }
             imageFuture.complete(true)
-        }, lifecycle.imageExecutor)
+        }, lifecycle.imageHandler)
 
         val resultFuture = CompletableFuture<TotalCaptureResult>()
         val req = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
@@ -279,7 +276,7 @@ class ManualControlTester(private val lifecycle: CameraLifecycleManager) {
             override fun onCaptureFailed(s: CameraCaptureSession, r: CaptureRequest, f: CaptureFailure) {
                 resultFuture.completeExceptionally(IllegalStateException("Capture failed reason=${f.reason}"))
             }
-        }, lifecycle.callbackExecutor)
+        }, lifecycle.callbackHandler)
 
         val res = resultFuture.get(4, TimeUnit.SECONDS)
         runCatching { imageFuture.get(3, TimeUnit.SECONDS) }

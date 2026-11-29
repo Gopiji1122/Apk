@@ -6,9 +6,10 @@ import android.graphics.ImageFormat
 import android.hardware.camera2.*
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
-import android.media.Image
 import android.media.ImageReader
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.util.Size
 import android.view.Surface
 import com.oneshot.camera.phase15.model.CameraLifecycleState
@@ -23,9 +24,9 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Key architectural guarantees:
  * 1. commandExecutor runs high-level open/configure/capture/close steps serially.
- * 2. callbackExecutor receives CameraDevice/CameraCaptureSession callbacks independently,
- *    so waiting on CompletableFutures in commandExecutor NEVER deadlocks callbacks.
- * 3. imageExecutor drains ImageReaders without stalling Camera2 capture callbacks.
+ * 2. callbackThread / callbackHandler / callbackExecutor receive all HAL callbacks on an
+ *    independent thread so waiting on CompletableFutures in commandExecutor NEVER deadlocks.
+ * 3. imageThread / imageHandler drain ImageReaders without stalling Camera2 callbacks.
  * 4. closeCameraSync() closes CaptureSession BEFORE CameraDevice and awaits onClosed().
  */
 class CameraLifecycleManager(
@@ -39,12 +40,13 @@ class CameraLifecycleManager(
     val commandExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "OneShot-CmdExec").apply { isDaemon = true }
     }
-    val callbackExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "OneShot-CamCbExec").apply { isDaemon = true }
-    }
-    val imageExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "OneShot-ImgExec").apply { isDaemon = true }
-    }
+
+    private val callbackThread = HandlerThread("OneShot-CamCbThread").apply { start() }
+    val callbackHandler: Handler = Handler(callbackThread.looper)
+    val callbackExecutor: Executor = Executor { runnable -> callbackHandler.post(runnable) }
+
+    private val imageThread = HandlerThread("OneShot-ImgThread").apply { start() }
+    val imageHandler: Handler = Handler(imageThread.looper)
 
     private val stateRef = AtomicReference(CameraLifecycleState.CLOSED)
 
@@ -222,7 +224,7 @@ class CameraLifecycleManager(
             device.createCaptureSession(sessionConfig)
         } else {
             @Suppress("DEPRECATION")
-            device.createCaptureSession(surfaces, stateCb, null)
+            device.createCaptureSession(surfaces, stateCb, callbackHandler)
         }
 
         val session = try {
@@ -232,7 +234,6 @@ class CameraLifecycleManager(
             throw IllegalStateException(e.cause?.message ?: e.message ?: "Session config failed", e)
         }
 
-        // Start repeating preview if previewSurface is attached
         if (previewSurface != null && previewSurface.isValid) {
             startRepeatingPreview(device, session, previewSurface)
         }
@@ -265,7 +266,7 @@ class CameraLifecycleManager(
                     }
                 }
             },
-            callbackExecutor
+            callbackHandler
         )
     }
 
@@ -306,7 +307,6 @@ class CameraLifecycleManager(
 
         transition(camId, CameraLifecycleState.CLOSING, "Closing session then device ($reason)")
 
-        // Step 1: Stop repeating & close CaptureSession FIRST
         if (sess != null) {
             runCatching { sess.stopRepeating() }
             runCatching { sess.abortCaptures() }
@@ -314,7 +314,6 @@ class CameraLifecycleManager(
             activeSession = null
         }
 
-        // Step 2: Close CameraDevice SECOND & await onClosed()
         if (dev != null) {
             runCatching { dev.close() }
             activeDevice = null
@@ -344,7 +343,7 @@ class CameraLifecycleManager(
             commandExecutor.submit { closeCameraSync("App shutdown") }.get(3, TimeUnit.SECONDS)
         }
         commandExecutor.shutdownNow()
-        callbackExecutor.shutdownNow()
-        imageExecutor.shutdownNow()
+        callbackThread.quitSafely()
+        imageThread.quitSafely()
     }
 }

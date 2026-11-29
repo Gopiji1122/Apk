@@ -1,7 +1,6 @@
 package com.oneshot.camera.phase15.validation
 
 import android.content.Context
-import android.graphics.ImageFormat
 import android.hardware.camera2.*
 import android.os.Debug
 import android.view.Surface
@@ -11,7 +10,6 @@ import com.oneshot.camera.phase15.model.StreamProfile
 import com.oneshot.camera.phase15.model.ValidationStatus
 import com.oneshot.camera.phase15.storage.CaptureStorage
 import java.util.Collections
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -79,7 +77,6 @@ class BurstCaptureTester(
                         javaPeak = maxOf(javaPeak, usedJavaHeapMb())
                         nativePeak = maxOf(nativePeak, usedNativeHeapMb())
 
-                        // Save first and last JPEG frames (or first 2 RAW frames) as real verification artifacts
                         if (streamType == "JPEG" && (idx == 1 || idx == frameCount)) {
                             val buf = img.planes[0].buffer
                             val bytes = ByteArray(buf.remaining())
@@ -88,7 +85,6 @@ class BurstCaptureTester(
                             val path = CaptureStorage.saveBinaryCapture(context, name, "image/jpeg") { it.write(bytes) }
                             savedFiles.add(path)
                         } else if (streamType == "RAW_SENSOR" && idx <= 2) {
-                            // Wait briefly for matching TotalCaptureResult to write real DNG
                             val matchingRes = captureResults.getOrNull(idx - 1) ?: captureResults.lastOrNull()
                             if (matchingRes != null) {
                                 val name = "OneShot_P15_BurstRAW_${frameCount}x_f${idx}_${System.currentTimeMillis()}.dng"
@@ -106,9 +102,9 @@ class BurstCaptureTester(
             }
 
             when (streamType) {
-                "JPEG" -> lifecycle.jpegReader?.setOnImageAvailableListener(onImageReady, lifecycle.imageExecutor)
-                "YUV_420_888" -> lifecycle.yuvReader?.setOnImageAvailableListener(onImageReady, lifecycle.imageExecutor)
-                "RAW_SENSOR" -> lifecycle.rawReader?.setOnImageAvailableListener(onImageReady, lifecycle.imageExecutor)
+                "JPEG" -> lifecycle.jpegReader?.setOnImageAvailableListener(onImageReady, lifecycle.imageHandler)
+                "YUV_420_888" -> lifecycle.yuvReader?.setOnImageAvailableListener(onImageReady, lifecycle.imageHandler)
+                "RAW_SENSOR" -> lifecycle.rawReader?.setOnImageAvailableListener(onImageReady, lifecycle.imageHandler)
             }
 
             val template = if (streamType == "JPEG") {
@@ -147,7 +143,7 @@ class BurstCaptureTester(
                 override fun onCaptureFailed(s: CameraCaptureSession, r: CaptureRequest, f: CaptureFailure) {
                     resultsLatch.countDown()
                 }
-            }, lifecycle.callbackExecutor)
+            }, lifecycle.callbackHandler)
 
             resultsLatch.await(10, TimeUnit.SECONDS)
             framesLatch.await(10, TimeUnit.SECONDS)

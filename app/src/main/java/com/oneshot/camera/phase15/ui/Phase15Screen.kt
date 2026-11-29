@@ -112,7 +112,6 @@ fun Phase15Screen(
         }
 
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
-            // Persistent Live Preview Box
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

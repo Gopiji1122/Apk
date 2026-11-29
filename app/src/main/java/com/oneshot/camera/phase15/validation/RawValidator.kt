@@ -68,7 +68,7 @@ class RawValidator(
             }
         }
 
-        // Step B: Configure dedicated PREVIEW + RAW_SENSOR session (avoids stream combination limits)
+        // Step B: Configure dedicated PREVIEW + RAW_SENSOR session
         var rawOnlyStatus = ValidationStatus.FAILED
         var dynBlack = "N/A"
         var neutralPt = "N/A"
@@ -100,7 +100,7 @@ class RawValidator(
                 if (img != null && !imageFuture.complete(img)) {
                     img.close()
                 }
-            }, lifecycle.imageExecutor)
+            }, lifecycle.imageHandler)
 
             val req = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(reader.surface)
@@ -131,7 +131,7 @@ class RawValidator(
                         IllegalStateException("HAL onCaptureFailed reason=${failure.reason}")
                     )
                 }
-            }, lifecycle.callbackExecutor)
+            }, lifecycle.callbackHandler)
 
             val result = resultFuture.get(5, TimeUnit.SECONDS)
             val image = imageFuture.get(5, TimeUnit.SECONDS)
@@ -149,7 +149,6 @@ class RawValidator(
                     ?.take(2)
                     ?.joinToString { "(S=%.2e, O=%.2e)".format(it.first, it.second) } ?: "Not reported"
 
-                // Inspect actual 16-bit RAW Bayer buffer pixels
                 val shortBuf = image.planes[0].buffer.asShortBuffer()
                 val totalShorts = shortBuf.remaining()
                 var minVal = Int.MAX_VALUE
@@ -169,7 +168,6 @@ class RawValidator(
                 val meanVal = if (count > 0) sum.toDouble() / count else 0.0
                 pixelStats = "${image.width}x${image.height} | min=$minVal, max=$maxVal, mean=%.1f (sampled $count px)".format(meanVal)
 
-                // Serialize DNG into memory first so we can verify TIFF/DNG header + save to Downloads
                 val baos = ByteArrayOutputStream()
                 DngCreator(chars, result).use { dng ->
                     dng.writeImage(baos, image)
@@ -207,7 +205,6 @@ class RawValidator(
                 "RAW_SENSOR unsupported on Cam $cameraId ($facing): $rootMsg"
             }
         } finally {
-            // Restore standard Preview+JPEG session so live viewfinder stays active
             runCatching {
                 lifecycle.openSessionSync(cameraId, StreamProfile.PREVIEW_JPEG, previewSurface, bufferCapacity = 3)
             }

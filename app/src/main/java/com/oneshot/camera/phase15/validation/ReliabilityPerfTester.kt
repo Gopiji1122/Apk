@@ -30,7 +30,7 @@ class ReliabilityPerfTester(
         val baselineMem = totalAppMemoryMb()
         var peakMem = baselineMem
 
-        // 1. Repeated Open/Close Reliability (verifies zero lock timeouts & zero closed-device errors)
+        // 1. Repeated Open/Close Reliability
         val openTimes = mutableListOf<Long>()
         val closeTimes = mutableListOf<Long>()
         var openClosePassed = 0
@@ -58,7 +58,6 @@ class ReliabilityPerfTester(
         lifecycle.openSessionSync(cameraId, StreamProfile.PREVIEW_JPEG, previewSurface, bufferCapacity = 4)
         val (previewFrames, previewFps) = lifecycle.measurePreviewFpsSync(2500L)
 
-        // Single capture latency
         val singleLatencyMs = measureSingleJpegLatency(cameraId, previewSurface)
         peakMem = maxOf(peakMem, totalAppMemoryMb())
 
@@ -121,7 +120,7 @@ class ReliabilityPerfTester(
         reader.setOnImageAvailableListener({ r ->
             runCatching { r.acquireLatestImage()?.close() }
             imgDone.complete(true)
-        }, lifecycle.imageExecutor)
+        }, lifecycle.imageHandler)
 
         val metaDone = CompletableFuture<TotalCaptureResult>()
         val t0 = System.nanoTime()
@@ -150,7 +149,7 @@ class ReliabilityPerfTester(
             override fun onCaptureFailed(s: CameraCaptureSession, r: CaptureRequest, f: CaptureFailure) {
                 metaDone.completeExceptionally(IllegalStateException("Capture failed ${f.reason}"))
             }
-        }, lifecycle.callbackExecutor)
+        }, lifecycle.callbackHandler)
 
         metaDone.get(4, TimeUnit.SECONDS)
         imgDone.get(4, TimeUnit.SECONDS)
