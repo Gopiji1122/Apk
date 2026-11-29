@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="OneShot Diag"
+        android:label="OneShot P1.5"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "OneShotCameraDiag"
+rootProject.name = "OneShotCameraPhase15"
 include(":app")

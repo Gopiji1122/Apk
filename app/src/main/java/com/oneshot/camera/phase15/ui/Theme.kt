@@ -1,4 +1,4 @@
-package com.oneshot.camera.diag.ui
+package com.oneshot.camera.phase15.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -6,21 +6,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 val AmoledBlack = Color(0xFF000000)
-val SurfaceCard = Color(0xFF121212)
+val CardDark = Color(0xFF111315)
+val CardBorder = Color(0xFF23272D)
 val AccentCyan = Color(0xFF00E5FF)
-val StatusGreen = Color(0xFF00E676)
-val StatusRed = Color(0xFFFF5252)
-val StatusAmber = Color(0xFFFFB300)
+val GreenOk = Color(0xFF00E676)
+val AmberWarn = Color(0xFFFFB300)
+val RedFail = Color(0xFFFF5252)
 
-private val OneShotDarkScheme = darkColorScheme(
+private val DarkColors = darkColorScheme(
     primary = AccentCyan,
     background = AmoledBlack,
-    surface = SurfaceCard,
+    surface = CardDark,
     onBackground = Color.White,
     onSurface = Color.White
 )
 
 @Composable
-fun OneShotTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = OneShotDarkScheme, content = content)
+fun Phase15Theme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = DarkColors, content = content)
 }

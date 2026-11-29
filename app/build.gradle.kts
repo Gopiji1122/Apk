@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "com.oneshot.camera.diag"
+    namespace = "com.oneshot.camera.phase15"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.oneshot.camera.diag"
+        applicationId = "com.oneshot.camera.phase15"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0-phase1-diag"
+        versionCode = 2
+        versionName = "1.5.0-validation"
     }
 
     buildTypes {
