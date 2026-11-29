@@ -76,7 +76,7 @@ class ReaderZoomState(val maxScale: Float = 7f) {
         flingJob = null; animJob = null
     }
 
-    fun setInteracting(value: Boolean) { isInteracting = value }
+    fun markInteracting(value: Boolean) { isInteracting = value }
 
     /** Pinch about [focus] (viewport coordinates). */
     fun pinch(zoomChange: Float, focus: Offset, pan: Offset) {
@@ -179,7 +179,7 @@ fun Modifier.readerZoomGestures(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             zoom.cancelMotion()
-            zoom.setInteracting(true)
+            zoom.markInteracting(true)
             val tracker = VelocityTracker()
             tracker.addPosition(down.uptimeMillis, down.position)
             var pastSlop = false
@@ -216,10 +216,10 @@ fun Modifier.readerZoomGestures(
 
             if (pastSlop && !multi) {
                 val v = tracker.calculateVelocity()
-                zoom.setInteracting(false)
+                zoom.markInteracting(false)
                 zoom.fling(scope, v.x, v.y, scroller)
             } else {
-                zoom.setInteracting(false)
+                zoom.markInteracting(false)
             }
         }
     }
