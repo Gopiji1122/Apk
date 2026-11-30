@@ -4,17 +4,16 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * Central "One-Model-at-a-Time" ONNX Engine Manager.
- * Automatically frees the previously loaded ONNX session before loading a new model
- * to guarantee zero Out-Of-Memory crashes on 6-8 GB RAM smartphones.
- */
 object OnnxStudioEngine {
     private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
     private var activeSession: OrtSession? = null
@@ -52,13 +51,13 @@ object OnnxStudioEngine {
     }
 
     /**
-     * Real ONNX Background Removal (Supports RMBG-1.4, U2-Net, MODNet).
-     * Automatically detects expected input size (e.g., 320x320 or 1024x1024) from the model metadata.
+     * Pro ONNX Background Removal (RMBG-1.4, U2-Net, MODNet) with adjustable edge threshold.
      */
     fun removeBackground(
         source: Bitmap,
         modelFile: File,
         threads: Int = 4,
+        edgeThreshold: Int = 24,
         onStatus: (String) -> Unit
     ): Bitmap {
         onStatus("Loading ${modelFile.name}...")
@@ -124,7 +123,7 @@ object OnnxStudioEngine {
             }
         }
 
-        onStatus("Applying transparent alpha mask...")
+        onStatus("Applying smooth alpha mask...")
         val fullMask = Bitmap.createScaledBitmap(outputMaskSmall, source.width, source.height, true)
         outputMaskSmall.recycle()
 
@@ -137,17 +136,47 @@ object OnnxStudioEngine {
         fullMask.recycle()
 
         val outPx = IntArray(w * h)
+        val thr = edgeThreshold.coerceIn(5, 120)
         for (i in srcPx.indices) {
             val alpha = Color.alpha(mskPx[i])
             val c = srcPx[i]
-            outPx[i] = if (alpha < 20) Color.TRANSPARENT else Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
+            outPx[i] = if (alpha < thr) Color.TRANSPARENT else Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
         }
         return Bitmap.createBitmap(outPx, w, h, Bitmap.Config.ARGB_8888)
     }
 
     /**
-     * Real Tiled ONNX Super-Resolution Upscaler (Real-ESRGAN / Swin2SR .onnx).
-     * Processes 64x64 tiles to stay safely under mobile RAM limits.
+     * Composites a transparent cutout onto a Solid Color, Blurred Original (DSLR bokeh), or Custom Photo backdrop.
+     */
+    fun applyBackdrop(cutout: Bitmap, solidColor: Int?, customBg: Bitmap?, blurOriginal: Bitmap?): Bitmap {
+        val w = cutout.width
+        val h = cutout.height
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+
+        when {
+            customBg != null -> {
+                c.drawBitmap(customBg, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            }
+            blurOriginal != null -> {
+                val tiny = Bitmap.createScaledBitmap(blurOriginal, (w / 18).coerceAtLeast(16), (h / 18).coerceAtLeast(16), true)
+                val blurred = Bitmap.createScaledBitmap(tiny, w, h, true)
+                tiny.recycle()
+                c.drawBitmap(blurred, 0f, 0f, null)
+                blurred.recycle()
+            }
+            solidColor != null -> {
+                c.drawColor(solidColor)
+            }
+        }
+        c.drawBitmap(cutout, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    /**
+     * Seamless 64x64 Padded Tiled ONNX Super-Resolution Upscaler (Swin2SR / Real-ESRGAN).
+     * Pads every edge tile to exact 64x64 using edge-pixel replication + 8px overlap to eliminate
+     * both Reshape errors AND visible tile grid seams on ANY image aspect ratio!
      */
     fun upscaleImageTiled(
         source: Bitmap,
@@ -156,11 +185,10 @@ object OnnxStudioEngine {
         isCancelled: () -> Boolean,
         onProgress: (Float, String) -> Unit
     ): Bitmap {
-        onProgress(0.05f, "Loading ${modelFile.name}...")
+        onProgress(0.04f, "Loading ${modelFile.name}...")
         val session = getOrLoadSession(modelFile, threads)
         val inputName = session.inputNames.first()
 
-        // Clamp input max side to 512px for fast mobile execution
         val maxSide = 512
         val scaleDown = min(1f, maxSide.toFloat() / max(source.width, source.height).coerceAtLeast(1))
         val workBmp = if (scaleDown < 1f) {
@@ -173,37 +201,89 @@ object OnnxStudioEngine {
         } else source
 
         val tile = 64
-        val cols = (workBmp.width + tile - 1) / tile
-        val rows = (workBmp.height + tile - 1) / tile
+        val overlap = 8
+        val step = tile - overlap * 2 // 48px core stride
+
+        val cols = max(1, (workBmp.width + step - 1) / step)
+        val rows = max(1, (workBmp.height + step - 1) / step)
         val totalTiles = cols * rows
 
-        // Probe first tile to detect exact model upscale factor (2x or 4x)
-        val probeOut = runUpscaleTile(session, inputName, Bitmap.createBitmap(workBmp, 0, 0, min(tile, workBmp.width), min(tile, workBmp.height)))
-        val factor = (probeOut.width / min(tile, workBmp.width).coerceAtLeast(1)).coerceIn(2, 4)
+        // Probe with an exact 64x64 padded tile
+        val pRaw = Bitmap.createBitmap(workBmp, 0, 0, min(tile, workBmp.width), min(tile, workBmp.height))
+        val pPad = padTileToSize(pRaw, tile)
+        val probeOut = runUpscaleTile(session, inputName, pPad)
+        if (pPad !== pRaw) pPad.recycle()
+        pRaw.recycle()
+        val factor = (probeOut.width / tile).coerceIn(2, 4)
         probeOut.recycle()
 
         val outBmp = Bitmap.createBitmap(workBmp.width * factor, workBmp.height * factor, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(outBmp)
+        val canvas = Canvas(outBmp)
 
         var done = 0
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 if (isCancelled()) throw IllegalStateException("Upscaling cancelled.")
-                val x = c * tile
-                val y = r * tile
-                val tw = min(tile, workBmp.width - x)
-                val th = min(tile, workBmp.height - y)
-                val sub = Bitmap.createBitmap(workBmp, x, y, tw, th)
-                val up = runUpscaleTile(session, inputName, sub)
+
+                val coreX = c * step
+                val coreY = r * step
+                val coreW = min(step, workBmp.width - coreX)
+                val coreH = min(step, workBmp.height - coreY)
+                if (coreW <= 0 || coreH <= 0) continue
+
+                val srcX = max(0, coreX - overlap)
+                val srcY = max(0, coreY - overlap)
+                val srcW = min(tile, workBmp.width - srcX)
+                val srcH = min(tile, workBmp.height - srcY)
+
+                val sub = Bitmap.createBitmap(workBmp, srcX, srcY, srcW, srcH)
+                val padded = padTileToSize(sub, tile)
+                val upFull = runUpscaleTile(session, inputName, padded)
+                if (padded !== sub) padded.recycle()
                 sub.recycle()
-                canvas.drawBitmap(up, (x * factor).toFloat(), (y * factor).toFloat(), null)
-                up.recycle()
+
+                // Crop only the clean inner core region so edges blend with zero seams
+                val offsetX = (coreX - srcX) * factor
+                val offsetY = (coreY - srcY) * factor
+                val dstRect = Rect(
+                    coreX * factor,
+                    coreY * factor,
+                    (coreX + coreW) * factor,
+                    (coreY + coreH) * factor
+                )
+                val srcRect = Rect(
+                    offsetX,
+                    offsetY,
+                    offsetX + coreW * factor,
+                    offsetY + coreH * factor
+                )
+                canvas.drawBitmap(upFull, srcRect, dstRect, null)
+                upFull.recycle()
+
                 done++
-                onProgress(done.toFloat() / totalTiles, "Upscaling tile $done / $totalTiles (${factor}x)...")
+                onProgress(done.toFloat() / totalTiles, "Upscaling tile $done / $totalTiles (${factor}x HD)...")
             }
         }
         if (workBmp !== source) workBmp.recycle()
         return outBmp
+    }
+
+    private fun padTileToSize(src: Bitmap, targetSize: Int): Bitmap {
+        if (src.width == targetSize && src.height == targetSize) return src
+        val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawBitmap(src, 0f, 0f, null)
+        if (src.width < targetSize) {
+            val rightStrip = Bitmap.createBitmap(src, src.width - 1, 0, 1, src.height)
+            c.drawBitmap(rightStrip, null, Rect(src.width, 0, targetSize, src.height), null)
+            rightStrip.recycle()
+        }
+        if (src.height < targetSize) {
+            val bottomStrip = Bitmap.createBitmap(out, 0, src.height - 1, targetSize, 1)
+            c.drawBitmap(bottomStrip, null, Rect(0, src.height, targetSize, targetSize), null)
+            bottomStrip.recycle()
+        }
+        return out
     }
 
     private fun runUpscaleTile(session: OrtSession, inputName: String, tileBmp: Bitmap): Bitmap {
@@ -247,10 +327,33 @@ object OnnxStudioEngine {
     }
 
     /**
-     * Built-in fast HD Sharpener / 2x Bicubic + Unsharp Mask fallback when no .onnx upscaler is downloaded yet.
+     * Built-in fast 2x Unsharp-Mask HD Enhancer when no ONNX upscaler is downloaded yet.
      */
     fun quickEnhance2x(source: Bitmap): Bitmap {
-        val up = Bitmap.createScaledBitmap(source, source.width * 2, source.height * 2, true)
+        val w = (source.width * 2).coerceAtMost(2048)
+        val h = (source.height * 2).coerceAtMost(2048)
+        val up = Bitmap.createScaledBitmap(source, w, h, true)
+        val px = IntArray(w * h)
+        up.getPixels(px, 0, w, 0, 0, w, h)
+        val out = px.clone()
+
+        // Fast 3x3 sharpening pass
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                val c = px[idx]
+                val l = px[idx - 1]
+                val r = px[idx + 1]
+                val t = px[idx - w]
+                val b = px[idx + w]
+                val rr = (5 * Color.red(c) - Color.red(l) - Color.red(r) - Color.red(t) - Color.red(b)).coerceIn(0, 255)
+                val gg = (5 * Color.green(c) - Color.green(l) - Color.green(r) - Color.green(t) - Color.green(b)).coerceIn(0, 255)
+                val bb = (5 * Color.blue(c) - Color.blue(l) - Color.blue(r) - Color.blue(t) - Color.blue(b)).coerceIn(0, 255)
+                out[idx] = Color.argb(Color.alpha(c), rr, gg, bb)
+            }
+        }
+        up.setPixels(out, 0, w, 0, 0, w, h)
         return up
     }
 }

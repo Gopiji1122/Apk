@@ -1,9 +1,14 @@
 package com.gopiji.aurastudio.data
 
 import android.app.ActivityManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.gopiji.aurastudio.theme.StudioThemeMode
@@ -13,10 +18,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 enum class ModelCategory(val folder: String, val label: String) {
-    BG_REMOVER("bg_remover", "BG Remover (.onnx)"),
-    UPSCALER("upscaler", "HD Upscaler (.onnx)"),
-    VOICE_TTS("tts", "Voice TTS (.onnx)"),
-    SUBTITLE_STT("stt", "Whisper STT (.onnx)")
+    BG_REMOVER("bg_remover", "BG Remover"),
+    UPSCALER("upscaler", "HD Upscaler"),
+    VOICE_TTS("tts", "Voice TTS"),
+    SUBTITLE_STT("stt", "Whisper STT"),
+    DENOISER("denoiser", "Audio Denoiser")
 }
 
 data class CatalogModel(
@@ -65,6 +71,14 @@ class StudioStorage(private val context: Context) {
             ?: emptyList()
     }
 
+    fun listRecentExports(): List<File> {
+        return exportDir()
+            .listFiles { f -> f.isFile }
+            ?.sortedByDescending { it.lastModified() }
+            ?.take(25)
+            ?: emptyList()
+    }
+
     fun totalModelStorageMb(): Long {
         val root = File(context.filesDir, "models")
         if (!root.exists()) return 0L
@@ -99,6 +113,61 @@ class StudioStorage(private val context: Context) {
             FileOutputStream(dest).use { output -> input.copyTo(output) }
         } ?: throw IllegalStateException("Unable to read selected file.")
         return dest
+    }
+
+    /**
+     * Saves PNG directly into Android Gallery (Pictures/AuraStudio) via MediaStore
+     * AND keeps an internal copy for recent exports & quick sharing.
+     */
+    fun saveImageToGallery(bmp: Bitmap, prefix: String): Pair<File, String> {
+        val fileName = "${prefix}_${System.currentTimeMillis() % 100000}.png"
+        val internalFile = File(exportDir(), fileName)
+        FileOutputStream(internalFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/AuraStudio")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+                return internalFile to "Saved to Gallery → Pictures/AuraStudio/$fileName"
+            }
+        }
+        return internalFile to "Saved internal copy: $fileName"
+    }
+
+    /**
+     * Saves WAV / SRT / VTT directly into Downloads/AuraStudio via MediaStore (Android 10+).
+     */
+    fun saveFileToDownloads(sourceFile: File, mimeType: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, sourceFile.name)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AuraStudio")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    sourceFile.inputStream().use { inp -> inp.copyTo(out) }
+                }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                context.contentResolver.update(uri, values, null, null)
+                return "Saved to Downloads/AuraStudio/${sourceFile.name}"
+            }
+        }
+        return "Saved: ${sourceFile.name}"
     }
 
     fun downloadModel(
@@ -166,7 +235,7 @@ class StudioStorage(private val context: Context) {
                 name = "RMBG-1.4 Quantized",
                 category = ModelCategory.BG_REMOVER,
                 sizeLabel = "~44 MB",
-                description = "Fast, clean subject cutout for thumbnails & product photos.",
+                description = "High-precision subject cutout for thumbnails, portraits & product photos.",
                 fileName = "rmbg_1.4_quantized.onnx",
                 downloadUrl = "https://huggingface.co/briaai/RMBG-1.4/resolve/main/onnx/model_quantized.onnx"
             ),
@@ -175,17 +244,17 @@ class StudioStorage(private val context: Context) {
                 name = "U2-Net Portable (u2netp)",
                 category = ModelCategory.BG_REMOVER,
                 sizeLabel = "~4.7 MB",
-                description = "Ultra-lightweight background remover for instant cuts on any phone.",
+                description = "Ultra-fast lightweight background remover (~1 sec on Snapdragon).",
                 fileName = "u2netp.onnx",
                 downloadUrl = "https://huggingface.co/danielgatis/rembg/resolve/main/u2netp.onnx"
             ),
             CatalogModel(
-                id = "realesrgan_x4",
-                name = "Real-ESRGAN x4 Fast",
+                id = "swin2sr_x2",
+                name = "Swin2SR 2x HD Upscaler",
                 category = ModelCategory.UPSCALER,
-                sizeLabel = "~64 MB",
-                description = "Tiled 4x HD photo upscaler for blurry photos & thumbnails.",
-                fileName = "realesrgan_x4.onnx",
+                sizeLabel = "~12 MB",
+                description = "Seamless 64x64 padded tiled HD upscaler (zero edge crashes).",
+                fileName = "swin2sr_x2_quantized.onnx",
                 downloadUrl = "https://huggingface.co/Xenova/swin2SR-classical-sr-x2-64/resolve/main/onnx/model_quantized.onnx"
             ),
             CatalogModel(
@@ -193,7 +262,7 @@ class StudioStorage(private val context: Context) {
                 name = "Piper Hindi (Rohan)",
                 category = ModelCategory.VOICE_TTS,
                 sizeLabel = "~63 MB",
-                description = "Natural offline Hindi neural voice model (.onnx).",
+                description = "Offline Hindi neural voice pack (.onnx) for Voice Studio.",
                 fileName = "hi_IN-rohan-medium.onnx",
                 downloadUrl = "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx"
             ),

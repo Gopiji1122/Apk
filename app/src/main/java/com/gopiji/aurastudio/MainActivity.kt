@@ -78,7 +78,6 @@ fun AuraStudioRoot() {
 
     fun selectTab(tab: StudioTab) {
         if (tabHistory.lastOrNull() != tab) {
-            // Free ONNX RAM when switching away from Image Studio
             if (currentTab == StudioTab.IMAGE && tab != StudioTab.IMAGE) {
                 OnnxStudioEngine.unloadActive()
             }
@@ -117,7 +116,7 @@ fun AuraStudioRoot() {
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text("Aura Studio", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                Text("Offline ONNX AI Suite", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("v2.0.0 • Offline ONNX Pro", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -128,10 +127,10 @@ fun AuraStudioRoot() {
                                 icon = tab.icon,
                                 label = when (tab) {
                                     StudioTab.IMAGE -> "Image Studio (BG + Upscale)"
-                                    StudioTab.VOICE -> "Voiceover Studio (TTS)"
-                                    StudioTab.SUBTITLES -> "Subtitle Studio (.SRT)"
-                                    StudioTab.THUMBNAIL -> "Thumbnail Maker (HD)"
-                                    StudioTab.MODELS -> "ONNX Model Hub & RAM"
+                                    StudioTab.VOICE -> "Voiceover & Noise Cleaner"
+                                    StudioTab.SUBTITLES -> "Subtitle Studio (.SRT/.VTT)"
+                                    StudioTab.THUMBNAIL -> "Touch Thumbnail Studio"
+                                    StudioTab.MODELS -> "Model Hub, RAM & Exports"
                                 },
                                 selected = currentTab == tab
                             ) {

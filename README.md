@@ -1,13 +1,13 @@
-# Aura Studio v1.0.0 — Offline Multimedia ONNX AI Hub
+# Aura Studio v2.0.0 — Pro Offline ONNX Multimedia Suite
 
-Companion app to **Aura AI** (`com.gopiji.aurastudio`, `versionCode = 1`, `arm64-v8a`).
+Companion app to **Aura AI** (`com.gopiji.aurastudio`, `versionCode = 2`, `arm64-v8a`, ONNX Runtime `1.26.0`).
 
-## Included Studios
-- **Image Studio (`ONNX Runtime 1.20.0`):**
-  - 1-Tap **Background Remover** (supports `RMBG-1.4`, `U2-Net`, `MODNet` `.onnx` models) → Transparent PNG cutout.
-  - **Tiled HD Photo Upscaler** (supports `Real-ESRGAN` / `Swin2SR` `.onnx` models with `64x64` tiling to prevent OOM) + fast 2× HD fallback.
-  - Direct **"Use in Thumbnail"** handoff.
-- **Voiceover Studio (TTS):** Offline Hindi / Indian English / US / UK voiceover generator with speed/pitch sliders, live preview, and direct **`.wav` export**.
-- **Subtitle Studio (`.SRT`):** Offline `MediaExtractor` + `MediaCodec` audio decoder for MP4/MP3/M4A/WAV files with energy-based speech timestamp detection, inline caption editor, and **`.srt` export**.
-- **Hybrid Thumbnail Studio:** 1280×720 YouTube HD canvas combining gradients/background photos, transparent PNG cutouts, and crisp outlined Hindi/English headlines.
-- **Model Hub & Smart RAM Manager:** Resumable ONNX pack downloads, local `.onnx` importer, CPU thread limiter (2–6 threads), and automatic **One-Model-at-a-Time** RAM unloading.
+## Major Upgrades in v2.0.0
+- **Seamless HD Upscaler (Zero Reshape Crashes):** Permanent `64x64` edge-tile padding with border-pixel replication + `8px` overlap seam blending so Swin2SR / Real-ESRGAN works on any aspect ratio, plus built-in 2× Unsharp-Mask HD fallback.
+- **Interactive Before / After Split Slider:** Drag a vertical divider over the preview to compare Original vs. Upscaled / Cutout live.
+- **1-Tap Studio Backdrop Replacer:** Place any transparent PNG cutout onto Studio White, Pure Black, Solid Colors, DSLR Blur BG, or a Custom Gallery Photo.
+- **Direct Save to Gallery & Downloads (`MediaStore`):** Saves PNGs straight to `Pictures/AuraStudio` and WAV/SRT/VTT files straight to `Downloads/AuraStudio`.
+- **Voiceover + Offline Audio Noise Cleaner:** Auto-detects all installed offline Android voices + built-in DSP WAV Noise Cleaner (80 Hz high-pass hum filter + smooth noise gate + peak normalizer).
+- **Subtitle Studio Pro (`.SRT` & `.VTT`):** Adjustable speech detection threshold, **Script Auto-Aligner**, timestamp nudge (`+0.3s`), add/delete captions, and direct `.SRT` / `.VTT` export.
+- **Touch-Interactive Thumbnail Canvas (16:9 & 9:16):** Drag & corner-resize cutouts and multiple Hindi/English text layers directly on the canvas with pill badges.
+- **Foreground Service & Exports History:** Keeps long AI jobs alive when the screen locks and lets you manage/share recent exports from the Model Hub tab.

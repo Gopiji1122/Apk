@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,12 +14,14 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gopiji.aurastudio.data.CatalogModel
@@ -37,13 +40,14 @@ fun ModelHubScreen(storage: StudioStorage) {
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var cancelDownload by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var statusMsg by remember { mutableStateOf("Download ONNX packs or import your own .onnx files from storage.") }
+    var statusMsg by remember { mutableStateOf("Download ONNX packs or import your own .onnx models from storage.") }
     var importTargetCat by remember { mutableStateOf(ModelCategory.BG_REMOVER) }
     var threads by remember { mutableIntStateOf(storage.threadCount) }
 
     val ram = remember(refreshTick) { storage.getRamSnapshot() }
     val storageMb = remember(refreshTick) { storage.totalModelStorageMb() }
     val activeLoaded = remember(refreshTick) { OnnxStudioEngine.activeModelName() }
+    val recentExports = remember(refreshTick) { storage.listRecentExports() }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -64,7 +68,6 @@ fun ModelHubScreen(storage: StudioStorage) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Live RAM & Engine Lifecycle Card
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -76,14 +79,14 @@ fun ModelHubScreen(storage: StudioStorage) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Memory, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Engine RAM & Storage", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text("Engine RAM & Threads", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         TextButton(onClick = { OnnxStudioEngine.unloadActive(); refreshTick++ }) {
                             Text("Free RAM", fontSize = 12.sp)
                         }
                     }
                     Text("RAM: ${ram.usedMb} MB / ${ram.totalMb} MB (${ram.availableMb} MB free)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Active ONNX Model: $activeLoaded • Models Disk: $storageMb MB", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("CPU Threads: $threads (4-6 recommended to avoid heat)", fontSize = 12.sp)
+                    Text("Active ONNX: $activeLoaded • Disk: $storageMb MB", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("CPU Threads: $threads (4 recommended for cool operation)", fontSize = 12.sp)
                     Slider(
                         value = threads.toFloat(),
                         onValueChange = { threads = it.toInt(); storage.threadCount = threads },
@@ -95,7 +98,6 @@ fun ModelHubScreen(storage: StudioStorage) {
             }
         }
 
-        // Import Local .onnx Model Card
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -104,13 +106,10 @@ fun ModelHubScreen(storage: StudioStorage) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Import Local .ONNX File", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ModelCategory.entries.take(2).forEach { cat ->
-                            FilterChip(selected = importTargetCat == cat, onClick = { importTargetCat = cat }, label = { Text(cat.label.substringBefore(" "), fontSize = 11.sp) })
-                        }
-                        ModelCategory.entries.drop(2).forEach { cat ->
-                            FilterChip(selected = importTargetCat == cat, onClick = { importTargetCat = cat }, label = { Text(cat.label.substringBefore(" "), fontSize = 11.sp) })
+                    Text("Import Local .ONNX Model", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(ModelCategory.entries) { cat ->
+                            FilterChip(selected = importTargetCat == cat, onClick = { importTargetCat = cat }, label = { Text(cat.label, fontSize = 11.sp) })
                         }
                     }
                     OutlinedButton(
@@ -126,9 +125,7 @@ fun ModelHubScreen(storage: StudioStorage) {
             }
         }
 
-        item {
-            Text("Curated Offline ONNX Packs", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        }
+        item { Text("Curated Offline ONNX Packs", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
 
         items(StudioStorage.curatedCatalog, key = { it.id }) { model: CatalogModel ->
             val file = File(storage.modelDir(model.category), model.fileName)
@@ -159,9 +156,7 @@ fun ModelHubScreen(storage: StudioStorage) {
                             Button(
                                 enabled = downloadingId == null,
                                 onClick = {
-                                    downloadingId = model.id
-                                    cancelDownload = false
-                                    progress = 0f
+                                    downloadingId = model.id; cancelDownload = false; progress = 0f
                                     scope.launch {
                                         try {
                                             withContext(Dispatchers.IO) {
@@ -173,8 +168,7 @@ fun ModelHubScreen(storage: StudioStorage) {
                                         } catch (e: Exception) {
                                             statusMsg = "Download stopped: ${e.message}"
                                         } finally {
-                                            downloadingId = null
-                                            refreshTick++
+                                            downloadingId = null; refreshTick++
                                         }
                                     }
                                 },
@@ -191,6 +185,38 @@ fun ModelHubScreen(storage: StudioStorage) {
                     if (isThisDownloading) {
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                         TextButton(onClick = { cancelDownload = true }) { Text("Cancel Download", color = Color(0xFFEF5350), fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+
+        if (recentExports.isNotEmpty()) {
+            item { Text("Recent Studio Exports (${recentExports.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+            items(recentExports, key = { it.absolutePath }) { f ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(f.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${(f.length() / 1024L).coerceAtLeast(1L)} KB", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = {
+                            val mime = when {
+                                f.name.endsWith(".png", true) -> "image/png"
+                                f.name.endsWith(".wav", true) -> "audio/wav"
+                                else -> "text/plain"
+                            }
+                            storage.shareFile(f, mime)
+                        }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { f.delete(); refreshTick++ }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = Color(0xFFEF5350), modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }

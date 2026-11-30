@@ -12,8 +12,8 @@ android {
         applicationId = "com.gopiji.aurastudio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -77,6 +77,6 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // Unified Offline ONNX AI Engine (Background Remover, HD Upscaler, ONNX Voice/Audio Models)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // Latest Stable ONNX Runtime Android (Maven Central 1.26.0)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.26.0")
 }
