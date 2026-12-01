@@ -1,5 +1,6 @@
 package com.mediavault.app.browser
 
+import android.net.Uri
 import java.util.Locale
 
 data class SniffedMedia(
@@ -20,12 +21,43 @@ object MediaSniffer {
         ".ts?", ".m4s?", "init.mp4", "segment"
     )
 
+    fun isYouTubePlaylistUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val lower = url.lowercase(Locale.ROOT)
+        if (!lower.contains("youtube.com") && !lower.contains("youtu.be")) return false
+        return lower.contains("/playlist?list=") || lower.contains("&list=") || lower.contains("?list=")
+    }
+
+    fun extractYouTubeVideoId(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return try {
+            val uri = Uri.parse(url)
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+            when {
+                host.contains("youtu.be") -> uri.lastPathSegment?.takeIf { it.length == 11 }
+                host.contains("youtube.com") -> {
+                    val v = uri.getQueryParameter("v")
+                    if (!v.isNullOrBlank() && v.length == 11) return v
+                    val segs = uri.pathSegments
+                    val shortsIdx = segs.indexOf("shorts")
+                    if (shortsIdx >= 0 && shortsIdx + 1 < segs.size) {
+                        segs[shortsIdx + 1].takeIf { it.length == 11 }
+                    } else null
+                }
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun isKnownMediaPage(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val lower = url.lowercase(Locale.ROOT)
         return when {
             lower.contains("youtube.com/watch") ||
                 lower.contains("youtube.com/shorts/") ||
+                lower.contains("youtube.com/playlist") ||
                 lower.contains("youtu.be/") ||
                 lower.contains("music.youtube.com/watch") -> true
 
@@ -60,7 +92,6 @@ object MediaSniffer {
         if (requestUrl.isNullOrBlank()) return null
         val lower = requestUrl.lowercase(Locale.ROOT)
         if (blockedNoiseKeywords.any { lower.contains(it) }) return null
-        // Skip googlevideo chunk URLs because yt-dlp handles full YouTube page URLs much better
         if (lower.contains("googlevideo.com/videoplayback")) return null
 
         val matchedExt = directStreamExtensions.firstOrNull { ext ->
@@ -89,11 +120,10 @@ object MediaSniffer {
         ) {
             return trimmed
         }
-        // Check if it looks like a domain name
         if (!trimmed.contains(" ") && trimmed.contains(".")) {
             return "https://$trimmed"
         }
-        val encoded = android.net.Uri.encode(trimmed)
+        val encoded = Uri.encode(trimmed)
         return "https://www.google.com/search?q=$encoded"
     }
 

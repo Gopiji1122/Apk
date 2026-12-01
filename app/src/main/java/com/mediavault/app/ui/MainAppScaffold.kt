@@ -2,6 +2,11 @@ package com.mediavault.app.ui
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -63,6 +68,7 @@ fun MainAppScaffold(
     val scope = rememberCoroutineScope()
 
     var currentTab by remember { mutableIntStateOf(0) }
+    var isInBrowserMode by remember { mutableStateOf(false) }
     var extractionState by remember { mutableStateOf<ExtractionUiState>(ExtractionUiState.Idle) }
     var lastFallbackStreams by remember { mutableStateOf<List<SniffedMedia>>(emptyList()) }
     var showSettings by remember { mutableStateOf(false) }
@@ -70,11 +76,11 @@ fun MainAppScaffold(
 
     val activeDownloads by DownloadRepository.observeActive().collectAsState(initial = emptyList())
 
-    fun startExtraction(url: String, fallbacks: List<SniffedMedia>) {
+    fun startExtraction(url: String, fallbacks: List<SniffedMedia>, forcePlaylist: Boolean = false) {
         lastFallbackStreams = fallbacks
         extractionState = ExtractionUiState.Loading(url)
         scope.launch {
-            val result = MediaExtractor.extract(context, url, fallbacks)
+            val result = MediaExtractor.extract(context, url, fallbacks, forcePlaylist)
             extractionState = result.fold(
                 onSuccess = { ExtractionUiState.Ready(it) },
                 onFailure = {
@@ -97,6 +103,11 @@ fun MainAppScaffold(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
+                AnimatedVisibility(
+                    visible = !(currentTab == 0 && isInBrowserMode),
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
+                ) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
@@ -157,6 +168,7 @@ fun MainAppScaffold(
                         )
                     )
                 }
+                }
             }
         ) { innerPadding ->
             Box(
@@ -166,8 +178,9 @@ fun MainAppScaffold(
             ) {
                 when (currentTab) {
                     0 -> BrowserScreen(
-                        onRequestDownload = { url, streams -> startExtraction(url, streams) },
-                        onOpenSettings = { showSettings = true }
+                        onRequestDownload = { url, streams, isPl -> startExtraction(url, streams, isPl) },
+                        onOpenSettings = { showSettings = true },
+                        onBrowserModeChanged = { inBrowser -> isInBrowserMode = inBrowser }
                     )
 
                     1 -> DownloadsScreen(
@@ -199,8 +212,9 @@ fun MainAppScaffold(
             onStartDownload = { info, format ->
                 extractionState = ExtractionUiState.Idle
                 scope.launch {
-                    DownloadRepository.enqueueDownload(context, info, format)
-                    Toast.makeText(context, "Download started (${format.label})", Toast.LENGTH_SHORT).show()
+                    val count = DownloadRepository.enqueueDownload(context, info, format)
+                    val msg = if (count > 1) "Queued $count playlist videos (${format.badge})" else "Download started (${format.label})"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         )

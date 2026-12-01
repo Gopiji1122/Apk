@@ -281,7 +281,7 @@ fun DownloadBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Download • ${selectedFormat.label}",
+                                text = if (info.isPlaylist) "Download All (${info.playlistEntries.size}) • ${selectedFormat.badge}" else "Download • ${selectedFormat.label}",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,

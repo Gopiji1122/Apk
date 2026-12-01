@@ -3,6 +3,7 @@ package com.mediavault.app.downloader
 import android.content.Context
 import com.mediavault.app.MediaVaultApp
 import com.mediavault.app.browser.CookieHelper
+import com.mediavault.app.browser.MediaSniffer
 import com.mediavault.app.browser.SniffedMedia
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -10,14 +11,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 object MediaExtractor {
+
+    private data class CachedInfo(val info: ExtractedMediaInfo, val timestampMs: Long)
+    private val cache = ConcurrentHashMap<String, CachedInfo>()
+    private const val CACHE_TTL_MS = 10L * 60L * 1000L
 
     suspend fun extract(
         context: Context,
         url: String,
-        fallbackStreams: List<SniffedMedia> = emptyList()
+        fallbackStreams: List<SniffedMedia> = emptyList(),
+        forcePlaylist: Boolean = false
     ): Result<ExtractedMediaInfo> = withContext(Dispatchers.IO) {
+        val cacheKey = "${if (forcePlaylist) "pl:" else "vid:"}$url"
+        val cached = cache[cacheKey]
+        if (cached != null && (System.currentTimeMillis() - cached.timestampMs) < CACHE_TTL_MS) {
+            return@withContext Result.success(cached.info)
+        }
+
         val ready = MediaVaultApp.instance.awaitEngineReady()
         if (!ready) {
             return@withContext Result.failure(
@@ -26,15 +39,27 @@ object MediaExtractor {
                 )
             )
         }
+
         val cookieFile = CookieHelper.exportCookiesForUrl(context, url)
+
+        if (forcePlaylist || (MediaSniffer.isYouTubePlaylistUrl(url) && !url.contains("/watch", ignoreCase = true))) {
+            val plAttempt = runCatching {
+                fetchPlaylistWithYtDlp(url, cookieFile?.absolutePath)
+            }
+            if (plAttempt.isSuccess) {
+                plAttempt.getOrNull()?.let { cache[cacheKey] = CachedInfo(it, System.currentTimeMillis()) }
+                return@withContext plAttempt
+            }
+        }
+
         val primaryAttempt = runCatching {
             fetchWithYtDlp(url, cookieFile?.absolutePath)
         }
         if (primaryAttempt.isSuccess) {
+            primaryAttempt.getOrNull()?.let { cache[cacheKey] = CachedInfo(it, System.currentTimeMillis()) }
             return@withContext primaryAttempt
         }
 
-        // Fallback to first sniffed direct stream if yt-dlp couldn't parse the wrapper page
         val directStream = fallbackStreams.firstOrNull()
         if (directStream != null && directStream.url != url) {
             val fallbackAttempt = runCatching {
@@ -44,7 +69,6 @@ object MediaExtractor {
                 return@withContext fallbackAttempt
             }
 
-            // Build a direct downloadable entry if stream metadata dump isn't supported
             return@withContext Result.success(
                 ExtractedMediaInfo(
                     sourceUrl = directStream.url,
@@ -81,6 +105,67 @@ object MediaExtractor {
         primaryAttempt
     }
 
+    private fun fetchPlaylistWithYtDlp(url: String, cookiesPath: String?): ExtractedMediaInfo {
+        val request = YoutubeDLRequest(url).apply {
+            addOption("--flat-playlist")
+            addOption("--dump-single-json")
+            addOption("--no-warnings")
+            addOption("--skip-download")
+            addOption("--no-check-certificates")
+            addOption("--socket-timeout", "15")
+            if (!cookiesPath.isNullOrBlank()) {
+                addOption("--cookies", cookiesPath)
+            }
+        }
+
+        val response = YoutubeDL.getInstance().execute(request)
+        val rawOut = response.out.trim()
+        val jsonStart = rawOut.indexOf('{')
+        if (jsonStart < 0) {
+            throw IllegalStateException("Could not load playlist items.")
+        }
+
+        val root = JSONObject(rawOut.substring(jsonStart))
+        val playlistTitle = root.optString("title").ifBlank { "YouTube Playlist" }
+        val uploader = root.optString("uploader").ifBlank { root.optString("channel", "YouTube Playlist") }
+        val entriesJson = root.optJSONArray("entries") ?: JSONArray()
+
+        val entries = mutableListOf<PlaylistVideoEntry>()
+        for (i in 0 until entriesJson.length()) {
+            val item = entriesJson.optJSONObject(i) ?: continue
+            val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val title = item.optString("title").ifBlank { "Video ${i + 1}" }
+            val entryUrl = item.optString("url").takeIf { it.startsWith("http") }
+                ?: "https://www.youtube.com/watch?v=$id"
+            val thumb = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+            entries.add(PlaylistVideoEntry(id = id, title = title, url = entryUrl, thumbnailUrl = thumb))
+        }
+
+        if (entries.isEmpty()) {
+            throw IllegalStateException("No downloadable videos found in this playlist.")
+        }
+
+        val standardVideoFormats = listOf(
+            SelectableFormat("pl_1080p", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best", "1080p Full HD (All Videos)", "MP4 • FHD", "mp4", false, height = 1080),
+            SelectableFormat("pl_720p", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best", "720p HD (All Videos)", "MP4 • HD", "mp4", false, height = 720),
+            SelectableFormat("pl_480p", "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best", "480p SD (All Videos)", "MP4", "mp4", false, height = 480),
+            SelectableFormat("pl_360p", "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/best", "360p Fast (All Videos)", "MP4", "mp4", false, height = 360)
+        )
+
+        return ExtractedMediaInfo(
+            sourceUrl = url,
+            title = "$playlistTitle (${entries.size} videos)",
+            uploader = uploader,
+            thumbnailUrl = entries.firstOrNull()?.thumbnailUrl,
+            durationSeconds = 0L,
+            videoFormats = standardVideoFormats,
+            audioFormats = buildAudioFormats(0L, 0L),
+            cookiesFilePath = cookiesPath,
+            isPlaylist = true,
+            playlistEntries = entries
+        )
+    }
+
     private fun fetchWithYtDlp(url: String, cookiesPath: String?): ExtractedMediaInfo {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
@@ -88,8 +173,9 @@ object MediaExtractor {
             addOption("--no-playlist")
             addOption("--skip-download")
             addOption("--no-check-certificates")
+            addOption("--no-check-formats")
+            addOption("--socket-timeout", "15")
             addOption("--geo-bypass")
-            // Let yt-dlp use its latest maintained default YouTube clients (avoids android_vr GVS PO Token blocks)
             if (!cookiesPath.isNullOrBlank()) {
                 addOption("--cookies", cookiesPath)
             }

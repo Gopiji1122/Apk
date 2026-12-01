@@ -25,7 +25,30 @@ object DownloadRepository {
         context: Context,
         info: ExtractedMediaInfo,
         format: SelectableFormat
-    ) {
+    ): Int {
+        if (info.isPlaylist && info.playlistEntries.isNotEmpty()) {
+            info.playlistEntries.forEach { entry ->
+                val downloadId = UUID.randomUUID().toString()
+                val entity = DownloadEntity(
+                    id = downloadId,
+                    title = entry.title,
+                    sourceUrl = entry.url,
+                    thumbnailUrl = entry.thumbnailUrl,
+                    formatId = format.formatSelector,
+                    formatLabel = format.label,
+                    isAudioOnly = format.isAudioOnly,
+                    audioBitrateKbps = format.audioBitrateKbps,
+                    fileExtension = format.extension,
+                    expectedSizeBytes = format.estimatedSizeBytes,
+                    status = DownloadStatus.QUEUED,
+                    cookiesFilePath = info.cookiesFilePath
+                )
+                dao.upsert(entity)
+                startServiceFor(context, downloadId)
+            }
+            return info.playlistEntries.size
+        }
+
         val downloadId = UUID.randomUUID().toString()
         val entity = DownloadEntity(
             id = downloadId,
@@ -43,6 +66,7 @@ object DownloadRepository {
         )
         dao.upsert(entity)
         startServiceFor(context, downloadId)
+        return 1
     }
 
     suspend fun retryDownload(context: Context, item: DownloadEntity) {

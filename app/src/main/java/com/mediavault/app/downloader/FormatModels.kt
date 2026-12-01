@@ -15,6 +15,13 @@ data class SelectableFormat(
     val estimatedSizeBytes: Long = 0L
 )
 
+data class PlaylistVideoEntry(
+    val id: String,
+    val title: String,
+    val url: String,
+    val thumbnailUrl: String?
+)
+
 data class ExtractedMediaInfo(
     val sourceUrl: String,
     val title: String,
@@ -23,7 +30,9 @@ data class ExtractedMediaInfo(
     val durationSeconds: Long,
     val videoFormats: List<SelectableFormat>,
     val audioFormats: List<SelectableFormat>,
-    val cookiesFilePath: String?
+    val cookiesFilePath: String?,
+    val isPlaylist: Boolean = false,
+    val playlistEntries: List<PlaylistVideoEntry> = emptyList()
 )
 
 object FormatUtils {

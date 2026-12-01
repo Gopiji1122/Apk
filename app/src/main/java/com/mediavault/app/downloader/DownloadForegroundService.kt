@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class DownloadForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val concurrencyLimiter = Semaphore(permits = 2)
+    private val concurrencyLimiter = Semaphore(permits = 3)
     private val activeJobCount = AtomicInteger(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -140,7 +140,9 @@ class DownloadForegroundService : Service() {
             addOption("--fragment-retries", "5")
 
             // Fast native multi-threaded fragment & chunk downloader (reliable on YT, IG, FB)
-            addOption("--concurrent-fragments", "8")
+            addOption("--concurrent-fragments", "12")
+            addOption("--buffer-size", "16K")
+            addOption("--socket-timeout", "15")
             addOption("--http-chunk-size", "10M")
             addOption("--geo-bypass")
             // Let yt-dlp use its latest maintained default YouTube clients (avoids android_vr GVS PO Token blocks)
