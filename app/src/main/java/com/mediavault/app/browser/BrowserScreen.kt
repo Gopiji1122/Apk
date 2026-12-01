@@ -66,6 +66,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.mediavault.app.downloader.FormatUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -457,6 +467,8 @@ fun BrowserScreen(
                 if (isHomeView) {
                     HomeDashboard(
                         onSiteClick = { navigateTo(it.url) },
+                        onOpenVideo = { url -> navigateTo(url) },
+                        onDirectDownload = { url -> onRequestDownload(url, emptyList()) },
                         onPasteAndDownload = {
                             val clip = clipboardManager.getText()?.text.orEmpty().trim()
                             val extracted = MediaSniffer.extractFirstUrl(clip)
@@ -531,143 +543,324 @@ fun BrowserScreen(
 @Composable
 private fun HomeDashboard(
     onSiteClick: (QuickSite) -> Unit,
+    onOpenVideo: (String) -> Unit,
+    onDirectDownload: (String) -> Unit,
     onPasteAndDownload: () -> Unit
 ) {
-    Column(
+    val categories = remember {
+        listOf(
+            "Trending" to "trending india latest videos 2026",
+            "Music" to "latest hindi punjabi songs 2026",
+            "Shorts" to "trending youtube shorts india",
+            "Tech" to "latest android tech review 2026",
+            "Movies" to "new bollywood south movie trailer 2026",
+            "Gaming" to "gta gaming highlights"
+        )
+    }
+    var selectedCategory by remember { mutableIntStateOf(0) }
+    var feedVideos by remember { mutableStateOf<List<HomeVideoItem>>(emptyList()) }
+    var isFeedLoading by remember { mutableStateOf(true) }
+    var feedError by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(selectedCategory, reloadNonce) {
+        isFeedLoading = true
+        feedError = null
+        val query = categories[selectedCategory].second
+        val result = HomeFeedRepository.fetchVideos(query, limit = 12)
+        isFeedLoading = false
+        result.fold(
+            onSuccess = { feedVideos = it },
+            onFailure = { feedError = it.localizedMessage ?: "Unable to load YouTube feed" }
+        )
+    }
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Brand Hero Banner
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(CrimsonRed, CrimsonGlow, ElectricViolet)
+        // Compact Brand Logo Header + Quick Paste CTA
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(CrimsonRed, CrimsonGlow, ElectricViolet)
+                        )
                     )
-                )
-                .padding(20.dp)
-        ) {
-            Column {
-                Text(
-                    text = "MediaVault",
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Browse any site, log in freely, and tap the red button whenever video or audio plays.",
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Surface(
-                    onClick = onPasteAndDownload,
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Black.copy(alpha = 0.28f)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Paste Link & Download Now",
+                            text = "MediaVault",
                             color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
+                        Text(
+                            text = "Watch & download in one tap",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 12.sp
+                        )
+                    }
+                    Surface(
+                        onClick = onPasteAndDownload,
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Black.copy(alpha = 0.28f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentPaste,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Paste Link",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-
-        Text(
-            text = "Quick Access Sites",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            items(quickSites) { site ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSiteClick(site) }
-                        .padding(vertical = 6.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+        // Compact Horizontal Quick Access Site Strip
+        item {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                items(quickSites) { site ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Brush.linearGradient(site.gradient))
+                            .width(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSiteClick(site) }
+                            .padding(vertical = 2.dp)
                     ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(site.gradient))
+                        ) {
+                            Text(
+                                text = site.badge,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = site.badge,
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 17.sp
+                            text = site.name,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = site.name,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.weight(1f))
-
-        // Subtle engine status pill
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // VidMate-Style YouTube Category Chips
+        item {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "YouTube Videos",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                IconButton(
+                    onClick = { reloadNonce++ },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh Feed",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categories.size) { index ->
+                    val label = categories[index].first
+                    FilterChip(
+                        selected = selectedCategory == index,
+                        onClick = { selectedCategory = index },
+                        label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = CrimsonRed,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+            }
+        }
+
+        // Loading / Error / Video List
+        if (isFeedLoading) {
+            item {
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(WarmAmber)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Powered locally by yt-dlp + FFmpeg + aria2c (16x parallel threads)",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                        .fillMaxWidth()
+                        .padding(vertical = 36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(color = CrimsonRed, strokeWidth = 3.dp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Loading YouTube videos...",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else if (feedError != null || feedVideos.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = feedError ?: "No videos loaded yet.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            onClick = { reloadNonce++ },
+                            shape = RoundedCornerShape(10.dp),
+                            color = CrimsonRed
+                        ) {
+                            Text(
+                                text = "Retry",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            items(feedVideos, key = { it.id }) { video ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onOpenVideo(video.watchUrl) }
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(190.dp)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            AsyncImage(
+                                model = video.thumbnailUrl,
+                                contentDescription = video.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize()
+                            )
+                            val dur = FormatUtils.formatDuration(video.durationSeconds)
+                            if (dur.isNotBlank()) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.78f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        text = dur,
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = video.title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = video.channel,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                onClick = { onDirectDownload(video.watchUrl) },
+                                shape = CircleShape,
+                                color = CrimsonRed,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Download",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

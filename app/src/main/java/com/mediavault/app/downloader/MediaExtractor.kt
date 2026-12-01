@@ -88,6 +88,10 @@ object MediaExtractor {
             addOption("--no-playlist")
             addOption("--skip-download")
             addOption("--no-check-certificates")
+            addOption("--geo-bypass")
+            if (url.contains("youtube.com", ignoreCase = true) || url.contains("youtu.be", ignoreCase = true)) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,android,web")
+            }
             if (!cookiesPath.isNullOrBlank()) {
                 addOption("--cookies", cookiesPath)
             }

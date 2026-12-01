@@ -139,9 +139,15 @@ class DownloadForegroundService : Service() {
             addOption("--retries", "5")
             addOption("--fragment-retries", "5")
 
-            // Use aria2c with 16 parallel connections for maximum speed
-            addOption("--downloader", "libaria2c.so")
-            addOption("--downloader-args", "aria2c:\"-x 16 -s 16 -k 1M\"")
+            // Fast native multi-threaded fragment & chunk downloader (reliable on YT, IG, FB)
+            addOption("--concurrent-fragments", "8")
+            addOption("--http-chunk-size", "10M")
+            addOption("--geo-bypass")
+            if (item.sourceUrl.contains("youtube.com", ignoreCase = true) ||
+                item.sourceUrl.contains("youtu.be", ignoreCase = true)
+            ) {
+                addOption("--extractor-args", "youtube:player_client=android_vr,android,web")
+            }
 
             if (!item.cookiesFilePath.isNullOrBlank() && File(item.cookiesFilePath).exists()) {
                 addOption("--cookies", item.cookiesFilePath)

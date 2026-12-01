@@ -60,10 +60,29 @@ class MediaVaultApp : Application(), ImageLoaderFactory {
                 _engineReady.value = true
                 _engineError.value = null
                 Log.i(TAG, "MediaVault engines initialized (yt-dlp + FFmpeg + aria2c)")
+                autoUpdateYtDlpIfNeeded()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize download engines", e)
                 _engineError.value = e.localizedMessage ?: "Engine initialization failed"
             }
+        }
+    }
+
+
+    private fun autoUpdateYtDlpIfNeeded() {
+        val prefs = getSharedPreferences("mediavault_engine", MODE_PRIVATE)
+        val lastUpdate = prefs.getLong("last_ytdlp_update", 0L)
+        val now = System.currentTimeMillis()
+        if (now - lastUpdate < 24L * 60L * 60L * 1000L) return
+        try {
+            YoutubeDL.getInstance().updateYoutubeDL(
+                this@MediaVaultApp,
+                YoutubeDL.UpdateChannel.NIGHTLY
+            )
+            prefs.edit().putLong("last_ytdlp_update", now).apply()
+            Log.i(TAG, "yt-dlp auto-updated to latest nightly")
+        } catch (e: Exception) {
+            Log.w(TAG, "Background yt-dlp update skipped: ${e.localizedMessage}")
         }
     }
 

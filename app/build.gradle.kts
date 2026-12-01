@@ -13,8 +13,8 @@ android {
         applicationId = "com.mediavault.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -97,7 +97,7 @@ dependencies {
     implementation("androidx.media3:media3-common:1.5.1")
 
     // yt-dlp + FFmpeg + aria2c (JunkFood02 youtubedl-android)
-    val ytdlVersion = "0.17.2"
+    val ytdlVersion = "0.18.1"
     implementation("io.github.junkfood02.youtubedl-android:library:$ytdlVersion")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdlVersion")
     implementation("io.github.junkfood02.youtubedl-android:aria2c:$ytdlVersion")
