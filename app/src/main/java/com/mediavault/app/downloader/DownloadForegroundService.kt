@@ -143,11 +143,7 @@ class DownloadForegroundService : Service() {
             addOption("--concurrent-fragments", "8")
             addOption("--http-chunk-size", "10M")
             addOption("--geo-bypass")
-            if (item.sourceUrl.contains("youtube.com", ignoreCase = true) ||
-                item.sourceUrl.contains("youtu.be", ignoreCase = true)
-            ) {
-                addOption("--extractor-args", "youtube:player_client=android_vr,android,web")
-            }
+            // Let yt-dlp use its latest maintained default YouTube clients (avoids android_vr GVS PO Token blocks)
 
             if (!item.cookiesFilePath.isNullOrBlank() && File(item.cookiesFilePath).exists()) {
                 addOption("--cookies", item.cookiesFilePath)
