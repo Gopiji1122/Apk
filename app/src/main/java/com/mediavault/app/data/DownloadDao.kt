@@ -27,7 +27,7 @@ interface DownloadDao {
     @Query("UPDATE downloads SET progress = :progress, etaSeconds = :eta, speedText = :speed, status = :status WHERE id = :id")
     suspend fun updateProgress(id: String, progress: Float, eta: Long, speed: String, status: String)
 
-    @Query("UPDATE downloads SET status = :status, filePath = :filePath, progress = 100f, speedText = '', etaSeconds = 0, errorMessage = NULL WHERE id = :id")
+    @Query("UPDATE downloads SET status = :status, filePath = :filePath, progress = 100.0, speedText = '', etaSeconds = 0, errorMessage = NULL WHERE id = :id")
     suspend fun markCompleted(id: String, status: String, filePath: String?)
 
     @Query("UPDATE downloads SET status = :status, errorMessage = :error, speedText = '' WHERE id = :id")
