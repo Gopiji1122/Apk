@@ -1,19 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Glowing outer badge ring -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.2"
-        android:strokeLineJoin="round"
-        android:pathData="M34,26 L74,26 Q82,26 82,34 L82,74 Q82,82 74,82 L34,82 Q26,82 26,74 L26,34 Q26,26 34,26 Z" />
+        android:pathData="M54,22 C71.67,22 86,36.33 86,54 C86,71.67 71.67,86 54,86 C36.33,86 22,71.67 22,54 C22,36.33 36.33,22 54,22 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="22"
+                android:startY="22"
+                android:endX="86"
+                android:endY="86"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFF2A4B" />
+                <item android:offset="0.55" android:color="#FFFF5E3A" />
+                <item android:offset="1.0" android:color="#FF7B2FFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Minimalist merged Play + Download Arrow glyph -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,35 L59,49 L73,54 L59,59 L54,73 L49,59 L35,54 L49,49 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,34 L60,34 L60,52 L69,52 L54,70 L39,52 L48,52 Z" />
+
+    <!-- Bottom dock bar -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M71,34 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,73 L70,73 C71.66,73 73,74.34 73,76 C73,77.66 71.66,79 70,79 L38,79 C36.34,79 35,77.66 35,76 C35,74.34 36.34,73 38,73 Z" />
 </vector>

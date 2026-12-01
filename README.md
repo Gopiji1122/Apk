@@ -1,13 +1,18 @@
-# Aura Studio v2.0.0 — Pro Offline ONNX Multimedia Suite
+# MediaVault
 
-Companion app to **Aura AI** (`com.gopiji.aurastudio`, `versionCode = 2`, `arm64-v8a`, ONNX Runtime `1.26.0`).
+Personal, 100% offline-engine Android media browser, downloader, WhatsApp Status saver, and offline media player built with **Kotlin**, **Jetpack Compose (Material 3)**, **yt-dlp**, **FFmpeg**, **aria2c**, and **Media3 ExoPlayer**.
 
-## Major Upgrades in v2.0.0
-- **Seamless HD Upscaler (Zero Reshape Crashes):** Permanent `64x64` edge-tile padding with border-pixel replication + `8px` overlap seam blending so Swin2SR / Real-ESRGAN works on any aspect ratio, plus built-in 2× Unsharp-Mask HD fallback.
-- **Interactive Before / After Split Slider:** Drag a vertical divider over the preview to compare Original vs. Upscaled / Cutout live.
-- **1-Tap Studio Backdrop Replacer:** Place any transparent PNG cutout onto Studio White, Pure Black, Solid Colors, DSLR Blur BG, or a Custom Gallery Photo.
-- **Direct Save to Gallery & Downloads (`MediaStore`):** Saves PNGs straight to `Pictures/AuraStudio` and WAV/SRT/VTT files straight to `Downloads/AuraStudio`.
-- **Voiceover + Offline Audio Noise Cleaner:** Auto-detects all installed offline Android voices + built-in DSP WAV Noise Cleaner (80 Hz high-pass hum filter + smooth noise gate + peak normalizer).
-- **Subtitle Studio Pro (`.SRT` & `.VTT`):** Adjustable speech detection threshold, **Script Auto-Aligner**, timestamp nudge (`+0.3s`), add/delete captions, and direct `.SRT` / `.VTT` export.
-- **Touch-Interactive Thumbnail Canvas (16:9 & 9:16):** Drag & corner-resize cutouts and multiple Hindi/English text layers directly on the canvas with pill badges.
-- **Foreground Service & Exports History:** Keeps long AI jobs alive when the screen locks and lets you manage/share recent exports from the Model Hub tab.
+## Features
+- **Full In-App Browser**: Browse YouTube, Instagram, Facebook, X, and any public website with persistent cookies (supports logged-in sessions), quick shortcuts, URL/link paste bar, and desktop mode toggle.
+- **Smart Floating Red Download Button**: Automatically springs into view when playable video/audio or supported media pages are detected via URL matching and real-time `WebView` stream sniffing (`.mp4`, `.m3u8`, `.mpd`, `.mp3`, `.webm`, `.m4a`).
+- **VidMate-Style Format Picker**: Selectable Audio (MP3/M4A 128–320kbps) and Video (360p to 4K) formats with exact/estimated file sizes, frame rates, thumbnail, title, and duration.
+- **Maximum-Speed Engine**: Powered by `yt-dlp` + `FFmpeg` + `aria2c` (16 parallel connections) with session cookie handoff and in-app `yt-dlp` updater.
+- **Background Download Manager**: Foreground Service with live progress notifications, Room persistence, pause/cancel/retry, and Scoped Storage saving to `Downloads/MediaVault`.
+- **WhatsApp & WhatsApp Business Status Saver**: Android 11–14+ SAF-based viewer with one-tap Save to Gallery and Share.
+- **Built-in Offline Media Player**: Media3 ExoPlayer with full video & audio playback.
+- **Share-Sheet Integration**: Share any URL directly from another app into MediaVault.
+
+## Build via GitHub Actions
+1. Push this repository to GitHub on the `main` branch.
+2. Open the **Actions** tab and run **Build MediaVault APK** (or let it trigger automatically on push).
+3. Download **MediaVault-arm64-APK** from the workflow artifacts and install on your Android device.
