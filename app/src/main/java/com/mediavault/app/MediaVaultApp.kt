@@ -40,6 +40,10 @@ class MediaVaultApp : Application(), ImageLoaderFactory {
         instance = this
         database = AppDatabase.getInstance(this)
         createNotificationChannels()
+        appScope.launch {
+            runCatching { database.downloadDao().failInterrupted() }
+            runCatching { java.io.File(cacheDir, "cookies").deleteRecursively() }
+        }
         initEngines()
     }
 

@@ -6,11 +6,11 @@ import androidx.core.content.ContextCompat
 import com.mediavault.app.MediaVaultApp
 import com.mediavault.app.data.DownloadEntity
 import com.mediavault.app.data.DownloadStatus
+import com.mediavault.app.storage.FileStore
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.UUID
 
 object DownloadRepository {
@@ -89,7 +89,7 @@ object DownloadRepository {
 
     suspend fun deleteDownload(item: DownloadEntity, deleteLocalFile: Boolean = false) = withContext(Dispatchers.IO) {
         if (deleteLocalFile && !item.filePath.isNullOrBlank()) {
-            runCatching { File(item.filePath).delete() }
+            FileStore.delete(MediaVaultApp.instance, item.filePath)
         }
         dao.deleteById(item.id)
     }

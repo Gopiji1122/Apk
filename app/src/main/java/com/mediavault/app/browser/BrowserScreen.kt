@@ -177,7 +177,8 @@ private val homeSiteCategories = listOf(
 fun BrowserScreen(
     onRequestDownload: (url: String, fallbackStreams: List<SniffedMedia>, forcePlaylist: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
-    onBrowserModeChanged: (Boolean) -> Unit
+    onBrowserModeChanged: (Boolean) -> Unit,
+    active: Boolean = true
 ) {
     val clipboardManager = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
@@ -229,7 +230,13 @@ fun BrowserScreen(
     var miniVideoId by remember { mutableStateOf<String?>(null) }
     var miniVideoUrl by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = !isHomeView) {
+    // The browser stays alive while other tabs are open: pause it (and stop its audio) when hidden
+    LaunchedEffect(active, webViewRef) {
+        if (active) webViewRef?.onResume() else webViewRef?.onPause()
+    }
+    DisposableEffect(Unit) { onDispose { webViewRef?.destroy() } }
+
+    BackHandler(enabled = active && !isHomeView) {
         val ytId = MediaSniffer.extractYouTubeVideoId(currentUrl)
         if (ytId != null) {
             miniVideoId = ytId
@@ -484,7 +491,8 @@ fun BrowserScreen(
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
                             settings.mediaPlaybackRequiresUserGesture = false
-                            settings.allowFileAccess = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
                             settings.setSupportZoom(true)
                             settings.builtInZoomControls = true
                             settings.displayZoomControls = false

@@ -24,7 +24,7 @@ interface DownloadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: DownloadEntity)
 
-    @Query("UPDATE downloads SET progress = :progress, etaSeconds = :eta, speedText = :speed, status = :status WHERE id = :id")
+    @Query("UPDATE downloads SET progress = :progress, etaSeconds = :eta, speedText = :speed, status = :status WHERE id = :id AND status != 'CANCELED'")
     suspend fun updateProgress(id: String, progress: Float, eta: Long, speed: String, status: String)
 
     @Query("UPDATE downloads SET status = :status, filePath = :filePath, progress = 100.0, speedText = '', etaSeconds = 0, errorMessage = NULL WHERE id = :id")
@@ -32,6 +32,9 @@ interface DownloadDao {
 
     @Query("UPDATE downloads SET status = :status, errorMessage = :error, speedText = '' WHERE id = :id")
     suspend fun markFailed(id: String, status: String, error: String?)
+
+    @Query("UPDATE downloads SET status = 'FAILED', errorMessage = 'Interrupted - tap retry', speedText = '' WHERE status IN ('QUEUED', 'DOWNLOADING', 'MERGING')")
+    suspend fun failInterrupted()
 
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: String)

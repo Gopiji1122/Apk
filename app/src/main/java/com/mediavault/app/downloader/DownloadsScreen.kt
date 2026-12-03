@@ -50,16 +50,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.mediavault.app.data.DownloadEntity
 import com.mediavault.app.data.DownloadStatus
+import com.mediavault.app.storage.FileStore
 import com.mediavault.app.ui.theme.CrimsonRed
 import com.mediavault.app.ui.theme.ElectricBlue
 import com.mediavault.app.ui.theme.EmeraldGreen
 import com.mediavault.app.ui.theme.WarmAmber
 import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 fun DownloadsScreen(
@@ -162,13 +161,8 @@ fun DownloadsScreen(
                         },
                         onShare = {
                             val path = item.filePath ?: return@DownloadItemCard
-                            val file = File(path)
-                            if (file.exists()) {
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    file
-                                )
+                            val uri = runCatching { FileStore.uriOf(context, path) }.getOrNull()
+                            if (uri != null) {
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = if (item.isAudioOnly) "audio/*" else "video/*"
                                     putExtra(Intent.EXTRA_STREAM, uri)

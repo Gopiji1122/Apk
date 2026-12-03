@@ -15,6 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 object MediaExtractor {
 
+    /** org.json returns the text "null" for JSON null; treat it (and blanks) as missing. */
+    private fun JSONObject.str(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
+
     private data class CachedInfo(val info: ExtractedMediaInfo, val timestampMs: Long)
     private val cache = ConcurrentHashMap<String, CachedInfo>()
     private const val CACHE_TTL_MS = 10L * 60L * 1000L
@@ -111,7 +115,6 @@ object MediaExtractor {
             addOption("--dump-single-json")
             addOption("--no-warnings")
             addOption("--skip-download")
-            addOption("--no-check-certificates")
             addOption("--socket-timeout", "15")
             if (!cookiesPath.isNullOrBlank()) {
                 addOption("--cookies", cookiesPath)
@@ -126,16 +129,16 @@ object MediaExtractor {
         }
 
         val root = JSONObject(rawOut.substring(jsonStart))
-        val playlistTitle = root.optString("title").ifBlank { "YouTube Playlist" }
-        val uploader = root.optString("uploader").ifBlank { root.optString("channel", "YouTube Playlist") }
+        val playlistTitle = root.str("title") ?: "YouTube Playlist"
+        val uploader = root.str("uploader") ?: root.str("channel") ?: "YouTube Playlist"
         val entriesJson = root.optJSONArray("entries") ?: JSONArray()
 
         val entries = mutableListOf<PlaylistVideoEntry>()
         for (i in 0 until entriesJson.length()) {
             val item = entriesJson.optJSONObject(i) ?: continue
-            val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
-            val title = item.optString("title").ifBlank { "Video ${i + 1}" }
-            val entryUrl = item.optString("url").takeIf { it.startsWith("http") }
+            val id = item.str("id") ?: continue
+            val title = item.str("title") ?: "Video ${i + 1}"
+            val entryUrl = item.str("url")?.takeIf { it.startsWith("http") }
                 ?: "https://www.youtube.com/watch?v=$id"
             val thumb = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
             entries.add(PlaylistVideoEntry(id = id, title = title, url = entryUrl, thumbnailUrl = thumb))
@@ -172,7 +175,6 @@ object MediaExtractor {
             addOption("--no-warnings")
             addOption("--no-playlist")
             addOption("--skip-download")
-            addOption("--no-check-certificates")
             addOption("--no-check-formats")
             addOption("--socket-timeout", "15")
             addOption("--geo-bypass")
@@ -189,9 +191,9 @@ object MediaExtractor {
         }
 
         val root = JSONObject(rawOut.substring(jsonStart))
-        val title = root.optString("title").ifBlank { "Video_${System.currentTimeMillis() % 100000}" }
-        val uploader = root.optString("uploader").ifBlank { root.optString("extractor_key", "Web") }
-        val thumbnail = root.optString("thumbnail").takeIf { it.isNotBlank() }
+        val title = root.str("title") ?: "Video_${System.currentTimeMillis() % 100000}"
+        val uploader = root.str("uploader") ?: root.str("channel") ?: root.str("extractor_key") ?: "Web"
+        val thumbnail = root.str("thumbnail")
         val duration = root.optDouble("duration", 0.0).toLong().coerceAtLeast(0L)
         val formatsJson = root.optJSONArray("formats") ?: JSONArray()
 
@@ -215,8 +217,8 @@ object MediaExtractor {
         var bestSize = 0L
         for (i in 0 until formats.length()) {
             val f = formats.optJSONObject(i) ?: continue
-            val vcodec = f.optString("vcodec", "none")
-            val acodec = f.optString("acodec", "none")
+            val vcodec = (f.str("vcodec") ?: "none")
+            val acodec = (f.str("acodec") ?: "none")
             if (vcodec == "none" && acodec != "none") {
                 val sz = resolveFormatBytes(f, duration)
                 if (sz > bestSize) bestSize = sz
@@ -234,16 +236,16 @@ object MediaExtractor {
 
         for (i in 0 until formats.length()) {
             val f = formats.optJSONObject(i) ?: continue
-            val vcodec = f.optString("vcodec", "none")
+            val vcodec = (f.str("vcodec") ?: "none")
             if (vcodec == "none") continue
 
             val height = f.optInt("height", 0)
             if (height < 144) continue
 
-            val acodec = f.optString("acodec", "none")
+            val acodec = (f.str("acodec") ?: "none")
             val hasAudio = acodec != "none"
             val fps = f.optDouble("fps", 30.0).toInt().coerceAtLeast(0)
-            val ext = f.optString("ext", "mp4").ifBlank { "mp4" }
+            val ext = (f.str("ext") ?: "mp4")
             val rawBytes = resolveFormatBytes(f, duration)
             val totalBytes = if (rawBytes > 0L && !hasAudio) rawBytes + bestAudioBytes else rawBytes
 

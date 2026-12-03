@@ -50,15 +50,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.mediavault.app.data.LocalMediaItem
 import com.mediavault.app.downloader.FormatUtils
 import com.mediavault.app.ui.theme.CrimsonRed
 import com.mediavault.app.ui.theme.ElectricViolet
 import com.mediavault.app.ui.theme.EmeraldGreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.File
+import com.mediavault.app.storage.FileStore
 
 @Composable
 fun MediaLibraryScreen(
@@ -71,7 +71,7 @@ fun MediaLibraryScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshKey) {
-        items = MediaLibraryRepository.loadDownloadedMedia()
+        items = MediaLibraryRepository.loadDownloadedMedia(context)
     }
 
     val filtered = remember(items, selectedTab) {
@@ -196,13 +196,8 @@ fun MediaLibraryScreen(
 
                             IconButton(onClick = {
                                 val path = media.filePath ?: return@IconButton
-                                val file = File(path)
-                                if (file.exists()) {
-                                    val shareUri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        file
-                                    )
+                                val shareUri = runCatching { FileStore.uriOf(context, path) }.getOrNull()
+                                if (shareUri != null) {
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = if (media.isVideo) "video/*" else "audio/*"
                                         putExtra(Intent.EXTRA_STREAM, shareUri)
@@ -215,8 +210,8 @@ fun MediaLibraryScreen(
                             }
 
                             IconButton(onClick = {
-                                scope.launch {
-                                    media.filePath?.let { runCatching { File(it).delete() } }
+                                scope.launch(Dispatchers.IO) {
+                                    media.filePath?.let { FileStore.delete(context, it) }
                                     refreshKey++
                                 }
                             }) {

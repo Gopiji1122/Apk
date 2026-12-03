@@ -2,7 +2,14 @@ package com.mediavault.app.ui
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import com.mediavault.app.storage.FileStore
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -50,7 +57,6 @@ import com.mediavault.app.ui.theme.ElectricBlue
 import com.mediavault.app.ui.theme.ElectricViolet
 import com.mediavault.app.ui.theme.EmeraldGreen
 import kotlinx.coroutines.launch
-import java.io.File
 
 private data class ActivePlayback(
     val uri: Uri,
@@ -176,30 +182,37 @@ fun MainAppScaffold(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                when (currentTab) {
-                    0 -> BrowserScreen(
+                // Browser stays composed so pages, logins and scroll position survive tab switches
+                Box(modifier = if (currentTab == 0) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
+                    BrowserScreen(
+                        active = currentTab == 0,
                         onRequestDownload = { url, streams, isPl -> startExtraction(url, streams, isPl) },
                         onOpenSettings = { showSettings = true },
                         onBrowserModeChanged = { inBrowser -> isInBrowserMode = inBrowser }
                     )
+                }
 
-                    1 -> DownloadsScreen(
-                        onPlayFile = { path, title ->
-                            activePlayback = ActivePlayback(Uri.fromFile(File(path)), title)
-                        }
-                    )
-
-                    2 -> StatusSaverScreen(
-                        onPlayStatusUri = { uri, title ->
-                            activePlayback = ActivePlayback(uri, title)
-                        }
-                    )
-
-                    3 -> MediaLibraryScreen(
-                        onPlayUri = { uri, title ->
-                            activePlayback = ActivePlayback(uri, title)
-                        }
-                    )
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(120)) },
+                    label = "tabs"
+                ) { tab ->
+                    when (tab) {
+                        1 -> DownloadsScreen(
+                            onPlayFile = { path, title ->
+                                runCatching { FileStore.uriOf(context, path) }
+                                    .onSuccess { activePlayback = ActivePlayback(it, title) }
+                                    .onFailure { Toast.makeText(context, "File not found", Toast.LENGTH_SHORT).show() }
+                            }
+                        )
+                        2 -> StatusSaverScreen(
+                            onPlayStatusUri = { uri, title -> activePlayback = ActivePlayback(uri, title) }
+                        )
+                        3 -> MediaLibraryScreen(
+                            onPlayUri = { uri, title -> activePlayback = ActivePlayback(uri, title) }
+                        )
+                        else -> Spacer(Modifier.size(0.dp))
+                    }
                 }
             }
         }

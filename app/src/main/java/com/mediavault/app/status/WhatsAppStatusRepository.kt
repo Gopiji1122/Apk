@@ -90,7 +90,13 @@ object WhatsAppStatusRepository {
 
     suspend fun saveStatusToGallery(context: Context, item: StatusItem): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val mimeType = if (item.isVideo) "video/mp4" else "image/jpeg"
+            val ext = item.name.substringAfterLast('.', "").lowercase()
+            val mimeType = when {
+                item.isVideo -> if (ext == "mkv") "video/x-matroska" else "video/mp4"
+                ext == "png" -> "image/png"
+                ext == "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }
             val fileName = "Status_${System.currentTimeMillis()}_${item.name}"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
