@@ -218,7 +218,7 @@ class DownloadQueueManager(
                 pending.take(available).forEach { task ->
                     val job = scope.launch {
                         try {
-                            engine.downloadTask(task.id, customUri)
+                            engine.downloadTask(task.id, customUri, requestedSegments = settings.segmentCount)
                         } finally {
                             activeJobs.remove(task.id)
                             scheduleNext()

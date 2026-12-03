@@ -87,6 +87,16 @@ fun SettingsScreen(app: AuraApplication) {
             )
         }
 
+        Column {
+            Text("Parallel Download Segments (Fast Mode): ${settings.segmentCount}x", fontWeight = FontWeight.Medium)
+            Slider(
+                value = settings.segmentCount.toFloat(),
+                onValueChange = { scope.launch { app.preferencesStore.setSegmentCount(it.toInt()) } },
+                valueRange = 1f..4f,
+                steps = 2
+            )
+        }
+
         OutlinedTextField(
             value = apiKeyDraft,
             onValueChange = { apiKeyDraft = it },

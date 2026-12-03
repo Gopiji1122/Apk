@@ -44,8 +44,8 @@ class AuraApplication : Application() {
         val okHttp = NetworkModule.okHttpClient
         val providers = listOf(
             YouTubeMetadataProvider(okHttp) { preferencesStore.settingsFlow.first().youtubeDataApiKey },
-            SupportedHlsProvider(),
-            SupportedDashProvider(),
+            SupportedHlsProvider(okHttp),
+            SupportedDashProvider(okHttp),
             DirectFileProvider(okHttp)
         )
         repository = AuraRepositoryImpl(database, providers)

@@ -77,7 +77,10 @@ import com.auravid.downloader.core.database.BookmarkEntity
 import com.auravid.downloader.core.database.HistoryEntity
 import com.auravid.downloader.core.network.UrlValidationResult
 import com.auravid.downloader.core.network.UrlValidator
+import com.auravid.downloader.design.QualityPickerBottomSheet
 import com.auravid.downloader.domain.model.DetectedBrowserMedia
+import com.auravid.downloader.domain.model.MediaFormatOption
+import androidx.compose.runtime.collectAsState
 import com.auravid.downloader.domain.model.InspectResult
 import com.auravid.downloader.domain.model.MediaCategory
 import com.auravid.downloader.provider.browser.BrowserMediaDetector
@@ -384,46 +387,43 @@ fun BrowserScreen(
         )
     }
 
+    val userSettings by app.preferencesStore.settingsFlow.collectAsState(initial = null)
     if (showMediaSheet) {
-        ModalBottomSheet(onDismissRequest = { showMediaSheet = false }) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Detected Downloadable Media", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(detectedMedia, key = { it.url }) { media ->
-                        Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(media.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(media.mimeType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Button(onClick = {
-                                    scope.launch {
-                                        val category = when {
-                                            media.mimeType.contains("mpegurl") -> MediaCategory.STREAM_HLS
-                                            media.mimeType.contains("dash") -> MediaCategory.STREAM_DASH
-                                            media.mimeType.startsWith("audio/") -> MediaCategory.AUDIO
-                                            else -> MediaCategory.VIDEO
-                                        }
-                                        app.downloadQueueManager.enqueue(
-                                            url = media.url,
-                                            title = media.title,
-                                            mimeType = media.mimeType,
-                                            category = category
-                                        )
-                                        showMediaSheet = false
-                                        onNavigateDownloads()
-                                    }
-                                }) { Text("Download") }
-                            }
-                        }
+        val options = detectedMedia.mapIndexed { i, media ->
+            MediaFormatOption(
+                id = "browser_$i",
+                label = media.title,
+                url = media.url,
+                mimeType = media.mimeType,
+                sizeBytes = media.sizeBytes,
+                isStream = media.isStream
+            )
+        }
+        QualityPickerBottomSheet(
+            title = pageTitle,
+            sourceDomain = Uri.parse(addressInput).host ?: "web",
+            formats = options,
+            segmentCount = userSettings?.segmentCount ?: 2,
+            onDismiss = { showMediaSheet = false },
+            onDownloadFormat = { opt ->
+                scope.launch {
+                    val category = when {
+                        opt.mimeType.contains("mpegurl") -> MediaCategory.STREAM_HLS
+                        opt.mimeType.contains("dash") -> MediaCategory.STREAM_DASH
+                        opt.mimeType.startsWith("audio/") -> MediaCategory.AUDIO
+                        else -> MediaCategory.VIDEO
                     }
+                    app.downloadQueueManager.enqueue(
+                        url = opt.url,
+                        title = opt.label,
+                        mimeType = opt.mimeType,
+                        category = category,
+                        expectedSize = opt.sizeBytes
+                    )
+                    showMediaSheet = false
+                    onNavigateDownloads()
                 }
             }
-        }
+        )
     }
 }
