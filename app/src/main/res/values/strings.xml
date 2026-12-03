@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MediaVault</string>
+    <string name="app_name">Aura Vid Downloader</string>
+    <string name="download_channel_name">Active Downloads</string>
+    <string name="download_channel_desc">Shows progress and controls for authorized downloads</string>
 </resources>

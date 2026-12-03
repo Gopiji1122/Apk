@@ -4,11 +4,10 @@
 /.idea
 .DS_Store
 /build
+/app/build
 /captures
 .externalNativeBuild
 .cxx
-app/build
-*.apk
-*.aab
 *.jks
 *.keystore
+*.p12
