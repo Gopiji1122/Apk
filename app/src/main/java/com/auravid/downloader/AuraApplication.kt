@@ -12,7 +12,12 @@ import com.auravid.downloader.provider.direct.DirectFileProvider
 import com.auravid.downloader.provider.hls.SupportedHlsProvider
 import com.auravid.downloader.provider.local.LocalMediaProvider
 import com.auravid.downloader.provider.status_import.UserSelectedStatusProvider
-import com.auravid.downloader.provider.youtube_metadata.YouTubeMetadataProvider
+import android.util.Log
+import com.auravid.downloader.provider.ytdlp.YtDlpMediaProvider
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,15 +40,22 @@ class AuraApplication : Application() {
         private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _engineReady = MutableStateFlow(false)
+
+    suspend fun awaitEngineReady(timeoutMs: Long = 20_000L): Boolean {
+        if (_engineReady.value) return true
+        return withTimeoutOrNull(timeoutMs) { _engineReady.first { it } } == true
+    }
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         database = AuraDatabase.getInstance(this)
         preferencesStore = PreferencesStore(this)
 
         val okHttp = NetworkModule.okHttpClient
         val providers = listOf(
-            YouTubeMetadataProvider(okHttp) { preferencesStore.settingsFlow.first().youtubeDataApiKey },
+            YtDlpMediaProvider(this),
             SupportedHlsProvider(okHttp),
             SupportedDashProvider(okHttp),
             DirectFileProvider(okHttp)
@@ -57,7 +69,32 @@ class AuraApplication : Application() {
 
         appScope.launch {
             repository.seedDefaultQuickSitesIfEmpty()
+            try {
+                YoutubeDL.getInstance().init(this@AuraApplication)
+                FFmpeg.getInstance().init(this@AuraApplication)
+                _engineReady.value = true
+                autoUpdateYtDlpIfNeeded()
+            } catch (e: Exception) {
+                Log.e("AuraApplication", "Engine init failed", e)
+            }
             downloadQueueManager.reconcileAfterProcessDeath()
         }
+    }
+
+    private fun autoUpdateYtDlpIfNeeded() {
+        val prefs = getSharedPreferences("aura_engine", MODE_PRIVATE)
+        val last = prefs.getLong("last_ytdlp_update", 0L)
+        val now = System.currentTimeMillis()
+        if (now - last < 24L * 60L * 60L * 1000L) return
+        runCatching {
+            YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.NIGHTLY)
+            prefs.edit().putLong("last_ytdlp_update", now).apply()
+        }
+    }
+
+    companion object {
+        @Volatile
+        lateinit var instance: AuraApplication
+            private set
     }
 }

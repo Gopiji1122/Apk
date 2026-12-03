@@ -13,10 +13,13 @@ android {
         applicationId = "com.auravid.downloader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -51,6 +54,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -102,6 +108,11 @@ dependencies {
 
     // Images
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // Slim yt-dlp + FFmpeg (no aria2c, arm64-v8a only)
+    val ytdlVersion = "0.18.1"
+    implementation("io.github.junkfood02.youtubedl-android:library:$ytdlVersion")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdlVersion")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

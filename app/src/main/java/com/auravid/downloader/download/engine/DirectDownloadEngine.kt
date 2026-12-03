@@ -4,7 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.auravid.downloader.core.database.DownloadTaskDao
 import com.auravid.downloader.core.database.DownloadTaskEntity
+import com.auravid.downloader.AuraApplication
 import com.auravid.downloader.core.storage.MediaStoreSaver
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.auravid.downloader.domain.model.DownloadStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +41,10 @@ class DirectDownloadEngine(
         requestedSegments: Int = 1
     ) = withContext(Dispatchers.IO) {
         val task = dao.getById(taskId) ?: return@withContext
+        if (task.sourceUrl.startsWith("ytdlp://")) {
+            downloadWithYtDlp(task, customTreeUri)
+            return@withContext
+        }
         val tempFile = task.tempFilePath?.let { File(it) } ?: File(tempDir, "${task.id}.part")
         val segments = requestedSegments.coerceIn(1, 4)
         val total = task.expectedSizeBytes
@@ -286,6 +293,109 @@ class DirectDownloadEngine(
                     return@withContext
                 }
             }
+        }
+    }
+
+    private suspend fun downloadWithYtDlp(
+        initialTask: DownloadTaskEntity,
+        customTreeUri: Uri?
+    ) {
+        AuraApplication.instance.awaitEngineReady()
+        val parsed = Uri.parse(initialTask.sourceUrl)
+        val realUrl = parsed.getQueryParameter("url") ?: return
+        val fmtSelector = parsed.getQueryParameter("fmt") ?: "best"
+        val isAudioOnly = parsed.getQueryParameter("audio") == "true"
+        val bitrate = parsed.getQueryParameter("bitrate")?.toIntOrNull() ?: 192
+        val ext = parsed.getQueryParameter("ext") ?: if (isAudioOnly) "mp3" else "mp4"
+        val cookiesPath = parsed.getQueryParameter("cookies")
+
+        val jobDir = File(tempDir, "ytdlp_${initialTask.id}").apply { mkdirs() }
+        val outputTemplate = File(jobDir, "media.%(ext)s").absolutePath
+
+        dao.update(
+            initialTask.copy(
+                status = DownloadStatus.RUNNING,
+                errorMessage = null,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+
+        try {
+            val request = YoutubeDLRequest(realUrl).apply {
+                addOption("--no-mtime")
+                addOption("--no-playlist")
+                addOption("--no-check-certificates")
+                addOption("--retries", "5")
+                addOption("--fragment-retries", "5")
+                addOption("--concurrent-fragments", "12")
+                addOption("--buffer-size", "16K")
+                addOption("--socket-timeout", "15")
+                addOption("--http-chunk-size", "10M")
+                addOption("--geo-bypass")
+                if (!cookiesPath.isNullOrBlank() && File(cookiesPath).exists()) {
+                    addOption("--cookies", cookiesPath)
+                }
+                if (isAudioOnly) {
+                    addOption("-f", fmtSelector)
+                    addOption("-x")
+                    addOption("--audio-format", ext)
+                    addOption("--audio-quality", "${bitrate}K")
+                } else {
+                    addOption("-f", fmtSelector)
+                    addOption("--merge-output-format", "mp4")
+                }
+                addOption("-o", outputTemplate)
+            }
+
+            val expected = initialTask.expectedSizeBytes ?: 100L * 1024L * 1024L
+            YoutubeDL.getInstance().execute(request, initialTask.id) { progress, _, _ ->
+                val pct = progress.coerceIn(0f, 100f)
+                val received = ((pct / 100f) * expected).toLong()
+                val current = initialTask.copy(
+                    status = DownloadStatus.RUNNING,
+                    expectedSizeBytes = expected,
+                    bytesReceived = received,
+                    updatedAt = System.currentTimeMillis()
+                )
+                kotlinx.coroutines.runBlocking { dao.update(current) }
+            }
+
+            val downloadedFile = jobDir.listFiles()?.firstOrNull { it.isFile && it.length() > 0L }
+                ?: throw IOException("Downloaded file not found")
+
+            val savedUri = MediaStoreSaver.saveToPublicStorage(
+                context = context,
+                sourceFile = downloadedFile,
+                title = initialTask.title,
+                mimeType = initialTask.mimeType,
+                customTreeUri = customTreeUri
+            )
+
+            dao.update(
+                initialTask.copy(
+                    status = DownloadStatus.COMPLETE,
+                    destinationUri = savedUri.toString(),
+                    expectedSizeBytes = downloadedFile.length(),
+                    bytesReceived = downloadedFile.length(),
+                    speedBytesPerSec = 0L,
+                    errorMessage = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        } catch (e: CancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(initialTask.id) }
+            throw e
+        } catch (e: Exception) {
+            dao.update(
+                initialTask.copy(
+                    status = DownloadStatus.FAILED,
+                    speedBytesPerSec = 0L,
+                    errorMessage = e.localizedMessage ?: "Download failed",
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        } finally {
+            jobDir.deleteRecursively()
         }
     }
 }
