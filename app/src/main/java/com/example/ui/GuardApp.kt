@@ -257,14 +257,20 @@ private fun GuardMainShell(
                     onClearAllReports = viewModel::clearAllReports
                 )
 
-                GuardTab.SETTINGS -> SettingsScreen(
-                    settings = uiState.settings,
-                    onGracePeriodChange = viewModel::setGracePeriodSeconds,
-                    onDiscreetNotificationChange = viewModel::setDiscreetNotification,
-                    onBiometricLockChange = viewModel::setBiometricLockEnabled,
-                    onAutoCleanupLimitChange = viewModel::setAutoCleanupLimit,
-                    onDeactivateAdminAndUninstall = viewModel::deactivateDeviceAdminAndUninstall
-                )
+                GuardTab.SETTINGS -> {
+                    val debugLogs by viewModel.biometricDebugLogs.collectAsStateWithLifecycle()
+                    SettingsScreen(
+                        settings = uiState.settings,
+                        biometricDebugLogs = debugLogs,
+                        onGracePeriodChange = viewModel::setGracePeriodSeconds,
+                        onDiscreetNotificationChange = viewModel::setDiscreetNotification,
+                        onBiometricLockChange = viewModel::setBiometricLockEnabled,
+                        onAutoCleanupLimitChange = viewModel::setAutoCleanupLimit,
+                        onRefreshBiometricLogs = viewModel::refreshBiometricDebugLogs,
+                        onClearBiometricLogs = viewModel::clearBiometricDebugLogs,
+                        onDeactivateAdminAndUninstall = viewModel::deactivateDeviceAdminAndUninstall
+                    )
+                }
             }
         }
     }

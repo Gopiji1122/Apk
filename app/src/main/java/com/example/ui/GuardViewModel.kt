@@ -7,6 +7,7 @@ import com.example.GuardApplication
 import com.example.data.GuardSettings
 import com.example.data.PickupSensitivity
 import com.example.data.SecurityReportEntity
+import com.example.security.BiometricDebugLogStore
 import com.example.security.GuardRuntimeSnapshot
 import com.example.security.GuardRuntimeState
 import com.example.security.PermissionChecklistState
@@ -34,6 +35,12 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _permissions = MutableStateFlow(PermissionHelper.checkAll(application))
 
+    val biometricDebugLogs: StateFlow<List<String>> = BiometricDebugLogStore.logsFlow
+
+    init {
+        BiometricDebugLogStore.refresh(app)
+    }
+
     val uiState: StateFlow<GuardUiState> = combine(
         preferences.settingsFlow,
         GuardRuntimeState.state,
@@ -54,6 +61,15 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshPermissions() {
         _permissions.value = PermissionHelper.checkAll(app)
+        BiometricDebugLogStore.refresh(app)
+    }
+
+    fun refreshBiometricDebugLogs() {
+        BiometricDebugLogStore.refresh(app)
+    }
+
+    fun clearBiometricDebugLogs() {
+        BiometricDebugLogStore.clear(app)
     }
 
     // ---- 4 Independent Module Toggles ----

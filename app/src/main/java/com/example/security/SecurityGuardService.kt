@@ -39,8 +39,8 @@ import kotlin.math.sqrt
 /**
  * Unified Foreground Service (foregroundServiceType="camera") dynamically managing
  * only the listeners, sensors, receivers, and WakeLock needed for currently enabled modules.
- * Supports independent PIN and Fingerprint attempt thresholds, Nth-unlock capture cadence,
- * discreet notifications, and immediate stopSelf() when all 4 modules are OFF.
+ * Supports independent PIN and Fingerprint attempt thresholds, immediate biometric lockout capture,
+ * Nth-unlock capture cadence, discreet notifications, and immediate stopSelf() when all 4 modules are OFF.
  */
 class SecurityGuardService : Service() {
 
@@ -211,8 +211,9 @@ class SecurityGuardService : Service() {
                 }
             }
 
-            ACTION_RECORD_FINGERPRINT_FAILURE -> {
+            ACTION_FINGERPRINT_FAILED -> {
                 val source = intent.getStringExtra(EXTRA_FAILURE_SOURCE) ?: "Biometric"
+                val matchedPhrase = intent.getStringExtra(EXTRA_MATCHED_PHRASE).orEmpty()
                 serviceScope.launch(Dispatchers.IO) {
                     val settings = app.preferences.getSettingsSnapshot()
                     if (!settings.wtmpEnabled) return@launch
@@ -220,14 +221,21 @@ class SecurityGuardService : Service() {
                     val failedFpCount = app.preferences.incrementFailedFingerprintAttempts()
                     GuardRuntimeState.update { it.copy(failedFingerprintCount = failedFpCount) }
 
-                    Log.i(TAG, "Failed fingerprint attempt ($failedFpCount / ${settings.fingerprintAttemptThreshold}) [$source]")
+                    Log.i(
+                        TAG,
+                        "ACTION_FINGERPRINT_FAILED ($failedFpCount/${settings.fingerprintAttemptThreshold}) source=$source phrase='$matchedPhrase'"
+                    )
 
                     if (failedFpCount >= settings.fingerprintAttemptThreshold) {
                         val photoPath = HeadlessCameraCapture.captureFrontSelfie(this@SecurityGuardService)
+                        val detail = buildString {
+                            append("$source mismatch #$failedFpCount (threshold ${settings.fingerprintAttemptThreshold})")
+                            if (matchedPhrase.isNotBlank()) append(" • \"$matchedPhrase\"")
+                        }
                         app.repository.insertReport(
                             eventType = SecurityEventType.FAILED_FINGERPRINT,
                             photoPath = photoPath,
-                            detailSummary = "$source mismatch #$failedFpCount (threshold ${settings.fingerprintAttemptThreshold})",
+                            detailSummary = detail,
                             keepLimit = settings.autoCleanupLimit
                         )
                         postSecurityAlertNotification(
@@ -235,6 +243,40 @@ class SecurityGuardService : Service() {
                             body = if (photoPath != null) "Private front photo captured locally." else "Failed biometric attempt recorded."
                         )
                     }
+                }
+            }
+
+            ACTION_FINGERPRINT_LOCKOUT -> {
+                val source = intent.getStringExtra(EXTRA_FAILURE_SOURCE) ?: "Lock screen biometric"
+                val matchedPhrase = intent.getStringExtra(EXTRA_MATCHED_PHRASE).orEmpty()
+                serviceScope.launch(Dispatchers.IO) {
+                    val settings = app.preferences.getSettingsSnapshot()
+                    if (!settings.wtmpEnabled) return@launch
+
+                    val failedFpCount = app.preferences.incrementFailedFingerprintAttempts()
+                    GuardRuntimeState.update { it.copy(failedFingerprintCount = failedFpCount) }
+
+                    Log.i(
+                        TAG,
+                        "ACTION_FINGERPRINT_LOCKOUT immediate capture triggered (count=$failedFpCount) source=$source phrase='$matchedPhrase'"
+                    )
+
+                    val photoPath = HeadlessCameraCapture.captureFrontSelfie(this@SecurityGuardService)
+                    val detail = if (matchedPhrase.isNotBlank()) {
+                        "Biometric lockout ($source • \"$matchedPhrase\")"
+                    } else {
+                        "Biometric lockout detected ($source)"
+                    }
+                    app.repository.insertReport(
+                        eventType = SecurityEventType.FAILED_FINGERPRINT,
+                        photoPath = photoPath,
+                        detailSummary = detail,
+                        keepLimit = settings.autoCleanupLimit
+                    )
+                    postSecurityAlertNotification(
+                        title = if (settings.discreetNotification) "Security Event Logged" else "Biometric Lockout Detected",
+                        body = if (photoPath != null) "Private front photo captured immediately." else "Biometric lockout event recorded."
+                    )
                 }
             }
 
@@ -877,16 +919,18 @@ class SecurityGuardService : Service() {
         const val ACTION_SYNC_MODULES = "com.example.security.ACTION_SYNC_MODULES"
         const val ACTION_DISARM_ALARM = "com.example.security.ACTION_DISARM_ALARM"
         const val ACTION_CAPTURE_FAILED_PIN = "com.example.security.ACTION_CAPTURE_FAILED_PIN"
-        const val ACTION_RECORD_FINGERPRINT_FAILURE = "com.example.security.ACTION_RECORD_FINGERPRINT_FAILURE"
+        const val ACTION_FINGERPRINT_FAILED = "com.example.security.ACTION_FINGERPRINT_FAILED"
+        const val ACTION_FINGERPRINT_LOCKOUT = "com.example.security.ACTION_FINGERPRINT_LOCKOUT"
         const val EXTRA_FAILED_ATTEMPTS = "extra_failed_attempts"
         const val EXTRA_FAILURE_SOURCE = "extra_failure_source"
+        const val EXTRA_MATCHED_PHRASE = "extra_matched_phrase"
 
         fun syncWithService(context: Context, anyModuleEnabled: Boolean) {
             val intent = Intent(context, SecurityGuardService::class.java).apply {
                 action = ACTION_SYNC_MODULES
             }
             if (anyModuleEnabled) {
-                context.startForegroundService(intent)
+                ContextCompat.startForegroundService(context, intent)
             } else {
                 context.stopService(intent)
             }
@@ -902,15 +946,11 @@ class SecurityGuardService : Service() {
 
         fun recordFingerprintFailure(context: Context, source: String) {
             val intent = Intent(context, SecurityGuardService::class.java).apply {
-                action = ACTION_RECORD_FINGERPRINT_FAILURE
+                action = ACTION_FINGERPRINT_FAILED
                 putExtra(EXTRA_FAILURE_SOURCE, source)
             }
             runCatching {
-                if (GuardRuntimeState.state.value.isServiceRunning) {
-                    context.startService(intent)
-                } else {
-                    context.startForegroundService(intent)
-                }
+                ContextCompat.startForegroundService(context, intent)
             }
         }
     }
