@@ -1,4 +1,95 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Aura PDF Editz</string>
+    <string name="app_name">GuardWTMP</string>
+    <string name="device_admin_label">GuardWTMP Intruder Detection</string>
+    <string name="device_admin_description">Monitors failed lock-screen unlock attempts locally to capture intruder photos. Never connects to the internet.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Guard</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Status -->
+    <string name="status_disarmed">ALL SENSORS STANDBY</string>
+    <string name="status_armed_format">%1$d MODULE%2$s ARMED</string>
+    <string name="status_alarm_ringing">ALARM TRIGGERED</string>
+    <string name="status_grace_period">GRACE PERIOD ACTIVE</string>
+    <string name="status_offline_badge">100% OFFLINE • ZERO NETWORK</string>
+    <string name="action_disarm_now">DISARM ALARM</string>
+
+    <!-- Permissions -->
+    <string name="permissions_title">System Permissions</string>
+    <string name="permissions_all_ready">All permissions granted</string>
+    <string name="perm_camera">Camera Access</string>
+    <string name="perm_camera_desc">Headless front selfie capture &amp; rear torch strobe</string>
+    <string name="perm_admin">Device Admin</string>
+    <string name="perm_admin_desc">Detects failed PIN, pattern, or password attempts</string>
+    <string name="perm_usage">Usage Access</string>
+    <string name="perm_usage_desc">Logs apps opened during an intruder session</string>
+    <string name="perm_notifications">Notifications</string>
+    <string name="perm_notifications_desc">Keeps foreground security service active</string>
+    <string name="perm_battery">Ignore Battery Opt.</string>
+    <string name="perm_battery_desc">Prevents system from killing armed alarms</string>
+    <string name="action_grant">Setup</string>
+    <string name="action_granted">Ready</string>
+
+    <!-- Modules -->
+    <string name="module_wtmp_title">Intruder Selfie &amp; Tracker</string>
+    <string name="module_wtmp_subtitle">Captures headless front photo on wrong unlocks and logs opened apps</string>
+    <string name="module_pickup_title">Stationary Pickup Alarm</string>
+    <string name="module_pickup_subtitle">Calibrates resting tilt &amp; linear motion to trigger anti-theft siren</string>
+    <string name="module_charger_title">Charger Unplug Alarm</string>
+    <string name="module_charger_subtitle">Triggers siren immediately if power cable is disconnected</string>
+    <string name="module_pocket_title">Pocket Removal Alarm</string>
+    <string name="module_pocket_subtitle">Arms inside pocket via proximity sensor and triggers on removal</string>
+
+    <!-- Reports -->
+    <string name="reports_title">Security Timeline</string>
+    <string name="reports_empty_title">Vault Clear</string>
+    <string name="reports_empty_subtitle">Intruder selfies, app activity sessions, and alarm events are stored privately inside encrypted app storage — invisible to the system gallery.</string>
+    <string name="reports_clear_all">Clear All</string>
+    <string name="reports_clear_confirm_title">Clear All Reports?</string>
+    <string name="reports_clear_confirm_body">This permanently deletes all logged events and private intruder photos from internal storage.</string>
+    <string name="reports_apps_opened">Opened Apps (%1$d)</string>
+    <string name="reports_no_apps">No foreground apps recorded</string>
+    <string name="reports_no_photo">No photo attached</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Security Configuration</string>
+    <string name="settings_section_wtmp">Intruder Capture (WTMP)</string>
+    <string name="settings_section_alarm">Alarm &amp; Motion Engine</string>
+    <string name="settings_section_privacy">Privacy &amp; Vault</string>
+    <string name="settings_section_danger">Uninstall Helper</string>
+    <string name="settings_wrong_attempts">Wrong Attempt Threshold</string>
+    <string name="settings_wrong_attempts_desc">Consecutive failed unlocks before snapping a selfie</string>
+    <string name="settings_capture_unlock">Capture on Every Unlock</string>
+    <string name="settings_capture_unlock_desc">Also snap a silent selfie and log apps on successful unlocks</string>
+    <string name="settings_arming_countdown">Arming Countdown</string>
+    <string name="settings_arming_countdown_desc">Delay before Pickup and Pocket sensors lock in</string>
+    <string name="settings_pickup_sensitivity">Pickup Tilt Sensitivity</string>
+    <string name="settings_pickup_sensitivity_desc">Low (25°), Med (15°), or High (8°) tilt threshold</string>
+    <string name="settings_grace_period">Alarm Grace Period</string>
+    <string name="settings_grace_period_desc">Seconds before siren sounds so owner can unlock</string>
+    <string name="settings_selfie_on_alarm">Selfie on Alarm Trigger</string>
+    <string name="settings_selfie_on_alarm_desc">Silently snap front photo when Pickup, Charger, or Pocket triggers</string>
+    <string name="settings_torch_flash">Flash Rear Torch</string>
+    <string name="settings_torch_flash_desc">Strobe rear camera LED continuously while alarm rings</string>
+    <string name="settings_biometric_lock">Biometric App Lock</string>
+    <string name="settings_biometric_lock_desc">Require fingerprint, face, or device PIN to open GuardWTMP</string>
+    <string name="settings_auto_cleanup">Auto-Cleanup Retention</string>
+    <string name="settings_auto_cleanup_desc">Automatically prune oldest reports &amp; private photos</string>
+    <string name="settings_deactivate_uninstall">Deactivate Device Admin &amp; Uninstall</string>
+    <string name="settings_deactivate_uninstall_desc">Revokes Device Admin lock permission and opens system uninstall dialog</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_guard">Active Security Guard</string>
+    <string name="notif_channel_guard_desc">Persistent status notification while security modules are armed</string>
+    <string name="notif_channel_alerts">Security Alerts</string>
+    <string name="notif_channel_alerts_desc">High-priority alerts when an intruder or anti-theft alarm triggers</string>
+    <string name="notif_guard_title">GuardWTMP Active</string>
+    <string name="notif_alarm_title">GuardWTMP Alarm Triggered</string>
+
+    <!-- Biometric -->
+    <string name="biometric_title">Unlock GuardWTMP</string>
+    <string name="biometric_subtitle">Authenticate to access private security logs and controls</string>
+    <string name="biometric_unlock_button">Authenticate</string>
 </resources>

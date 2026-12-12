@@ -1,0 +1,6 @@
+{
+  "name": "GuardWTMP",
+  "description": "100% offline Android anti-theft security suite with intruder selfie capture, app session tracking, and motion/charger/pocket alarms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

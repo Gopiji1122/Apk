@@ -1,18 +1,22 @@
-# Aura PDF Editz (v12.6.0)
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-Offline-first, private Android PDF Viewer, Unified Inline Editor, Digital Signature Verifier, and Neural Document Scanner built with Kotlin, Jetpack Compose, Material 3, Hilt, Room, and DataStore.
+# Run and deploy your AI Studio app
 
-## Key Capabilities
-- **90Hz PDF Reader & Search:** Continuous vertical scroll, pinch-zoom, GPU vertical scrubber, persistent reading progress, bookmarks, themes, and on-demand silent OCR search.
-- **Unified Inline 5-Tab PDF Editor (`Edit | Insert | Pages | Protect | Tools`):**
-  - **Edit:** Automatic native PDF text detection (preserving exact font, bold/italic, color, size, rotation), OpenCV graphic/shape/image object detection (move, resize, rotate, replace, delete), **Edit Scan** (OpenCV Telea inpainting + matched free Google Fonts & Hindi `tessdata_best`), Highlight, Underline, Strike, Pen, Eraser, and lossless PDF draft Undo/Redo.
-  - **Insert:** Inline Text with keyboard-attached Adobe formatting bar, Images, Shapes (Arrow, Line, Box, Circle, Tick, Cross), Signatures (draw + gallery PNG + Apply to All Pages), Date, Sticky Notes, and Watermarks (Text/PNG + Change/Delete).
-  - **Pages, Protect & Tools:** Organize, Blank Page, Merge, Split, Page Numbers, BouncyCastle PKCS#7 Digital Signature Verification & Root CA management, AcroForm Fill, Permanent Redact, AES-256 Protect/Unlock, Metadata, Compress, Export JPG, OCR, and Print.
+This contains everything you need to run your app locally.
 
-## Privacy & Permissions
-- **Zero ads, zero trackers, zero cloud accounts, and zero file uploads.**
-- `CAMERA`: Used strictly for the on-device document scanner.
-- `INTERNET`: Used strictly for optional read-only fetches—PKI CRL revocation checks, free open-source Google Fonts (`.ttf`), and on-demand Tesseract OCR language packs (`eng`/`hin`). All PDF processing runs 100% locally on-device.
+View your app in AI Studio: https://ai.studio/apps/c3ffeea6-6e61-4a18-93e1-42497db98431
 
-## Licensing
-- Uses MuPDF (`com.artifex.mupdf:fitz:1.28.5`, GNU AGPL v3+ for personal private use), BouncyCastle (`1.79`), OpenCV (`4.12.0`), ONNX Runtime (`1.22.0`), and Tesseract4Android (`4.9.0`).
+## Run Locally
+
+**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+
+
+1. Open Android Studio
+2. Select **Open** and choose the directory containing this project
+3. Allow Android Studio to fix any incompatibilities as it imports the project.
+4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
+5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
+6. Run the app on an emulator or physical device
+7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
