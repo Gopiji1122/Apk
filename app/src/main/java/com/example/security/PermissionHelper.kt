@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.text.TextUtils
 import androidx.core.content.ContextCompat
 import com.example.R
 
@@ -21,7 +22,8 @@ data class PermissionChecklistState(
     val deviceAdminGranted: Boolean = false,
     val usageAccessGranted: Boolean = false,
     val notificationsGranted: Boolean = false,
-    val batteryOptimizationIgnored: Boolean = false
+    val batteryOptimizationIgnored: Boolean = false,
+    val fingerprintAccessibilityEnabled: Boolean = false
 ) {
     val grantedCount: Int
         get() = listOf(
@@ -43,7 +45,8 @@ object PermissionHelper {
         deviceAdminGranted = isDeviceAdminActive(context),
         usageAccessGranted = hasUsageStatsPermission(context),
         notificationsGranted = hasNotificationsPermission(context),
-        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context)
+        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context),
+        fingerprintAccessibilityEnabled = isFingerprintAccessibilityEnabled(context)
     )
 
     fun hasCameraPermission(context: Context): Boolean =
@@ -92,6 +95,29 @@ object PermissionHelper {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun isFingerprintAccessibilityEnabled(context: Context): Boolean {
+        return runCatching {
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            val targetShort = "${context.packageName}/${FingerprintAccessibilityService::class.java.name}"
+            val targetCanonical = ComponentName(context, FingerprintAccessibilityService::class.java)
+                .flattenToShortString()
+            val splitter = TextUtils.SimpleStringSplitter(':')
+            splitter.setString(enabledServices)
+            while (splitter.hasNext()) {
+                val entry = splitter.next()
+                if (entry.equals(targetShort, ignoreCase = true) ||
+                    entry.equals(targetCanonical, ignoreCase = true)
+                ) {
+                    return true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
+
     fun buildDeviceAdminIntent(context: Context): Intent =
         Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, getDeviceAdminComponent(context))
@@ -111,6 +137,9 @@ object PermissionHelper {
         Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
+
+    fun buildAccessibilitySettingsIntent(): Intent =
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
 
     fun deactivateDeviceAdminAndUninstall(context: Context) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager

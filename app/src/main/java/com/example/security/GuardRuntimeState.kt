@@ -34,7 +34,8 @@ data class GuardRuntimeSnapshot(
     val pocketCountdownSeconds: Int = 0,
     val isPowerConnected: Boolean = false,
     val wakeLockHeld: Boolean = false,
-    val consecutiveFailedAttempts: Int = 0
+    val failedPinCount: Int = 0,
+    val failedFingerprintCount: Int = 0
 )
 
 object GuardRuntimeState {

@@ -39,7 +39,8 @@ import kotlin.math.sqrt
 /**
  * Unified Foreground Service (foregroundServiceType="camera") dynamically managing
  * only the listeners, sensors, receivers, and WakeLock needed for currently enabled modules.
- * Releases WakeLock and calls stopSelf() immediately when all 4 modules are OFF.
+ * Supports independent PIN and Fingerprint attempt thresholds, Nth-unlock capture cadence,
+ * discreet notifications, and immediate stopSelf() when all 4 modules are OFF.
  */
 class SecurityGuardService : Service() {
 
@@ -58,7 +59,7 @@ class SecurityGuardService : Service() {
     private var unlockSessionStartMs: Long? = null
     private var unlockSessionReportId: Long? = null
 
-    // Always-registered unlock receiver while any module is armed (for instant disarm)
+    // Always-registered unlock receiver while any module is armed (for instant disarm + counter reset)
     private var disarmReceiverRegistered = false
 
     // Module 2: Stationary Pickup state
@@ -78,7 +79,6 @@ class SecurityGuardService : Service() {
     private var pocketSensorMaxRange = 5f
     private var hasEnteredPocket = false
 
-    // Dynamic BroadcastReceivers
     private val userPresentDisarmReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_USER_PRESENT) {
@@ -191,7 +191,7 @@ class SecurityGuardService : Service() {
                 updateForegroundNotification()
             }
 
-            ACTION_CAPTURE_FAILED_UNLOCK -> {
+            ACTION_CAPTURE_FAILED_PIN -> {
                 val attempts = intent.getIntExtra(EXTRA_FAILED_ATTEMPTS, 1)
                 serviceScope.launch(Dispatchers.IO) {
                     val settings = app.preferences.getSettingsSnapshot()
@@ -200,12 +200,39 @@ class SecurityGuardService : Service() {
                         app.repository.insertReport(
                             eventType = SecurityEventType.FAILED_PIN,
                             photoPath = photoPath,
-                            detailSummary = "Failed unlock attempt #$attempts",
+                            detailSummary = "Wrong PIN attempt #$attempts (threshold ${settings.pinAttemptThreshold})",
                             keepLimit = settings.autoCleanupLimit
                         )
                         postSecurityAlertNotification(
-                            title = "Intruder Unlock Attempt #$attempts",
-                            body = if (photoPath != null) "Private photo captured locally." else "Failed unlock recorded."
+                            title = if (settings.discreetNotification) "Security Event Logged" else "Wrong PIN Attempt #$attempts",
+                            body = if (photoPath != null) "Private front photo captured locally." else "Failed PIN attempt recorded."
+                        )
+                    }
+                }
+            }
+
+            ACTION_RECORD_FINGERPRINT_FAILURE -> {
+                val source = intent.getStringExtra(EXTRA_FAILURE_SOURCE) ?: "Biometric"
+                serviceScope.launch(Dispatchers.IO) {
+                    val settings = app.preferences.getSettingsSnapshot()
+                    if (!settings.wtmpEnabled) return@launch
+
+                    val failedFpCount = app.preferences.incrementFailedFingerprintAttempts()
+                    GuardRuntimeState.update { it.copy(failedFingerprintCount = failedFpCount) }
+
+                    Log.i(TAG, "Failed fingerprint attempt ($failedFpCount / ${settings.fingerprintAttemptThreshold}) [$source]")
+
+                    if (failedFpCount >= settings.fingerprintAttemptThreshold) {
+                        val photoPath = HeadlessCameraCapture.captureFrontSelfie(this@SecurityGuardService)
+                        app.repository.insertReport(
+                            eventType = SecurityEventType.FAILED_FINGERPRINT,
+                            photoPath = photoPath,
+                            detailSummary = "$source mismatch #$failedFpCount (threshold ${settings.fingerprintAttemptThreshold})",
+                            keepLimit = settings.autoCleanupLimit
+                        )
+                        postSecurityAlertNotification(
+                            title = if (settings.discreetNotification) "Security Event Logged" else "Wrong Fingerprint #$failedFpCount",
+                            body = if (photoPath != null) "Private front photo captured locally." else "Failed biometric attempt recorded."
                         )
                     }
                 }
@@ -232,7 +259,7 @@ class SecurityGuardService : Service() {
             return
         }
 
-        // 1. WTMP module
+        // 1. Intruder Selfie & Tracker (WTMP)
         if (newSettings.wtmpEnabled) {
             registerWtmpReceiverIfNeeded()
             GuardRuntimeState.update { it.copy(wtmpPhase = ModulePhase.ARMED) }
@@ -242,7 +269,7 @@ class SecurityGuardService : Service() {
         }
 
         // 2. Stationary Pickup Alarm
-        if (newSettings.pickupEnabled && (!previous.pickupEnabled || !pickupSensorsRegistered && pickupCountdownJob == null)) {
+        if (newSettings.pickupEnabled && (!previous.pickupEnabled || (!pickupSensorsRegistered && pickupCountdownJob == null))) {
             armPickupModule(newSettings.armingCountdownSeconds)
         } else if (!newSettings.pickupEnabled) {
             disarmPickupModule()
@@ -263,7 +290,7 @@ class SecurityGuardService : Service() {
         }
 
         // 4. Pocket Removal Alarm
-        if (newSettings.pocketEnabled && (!previous.pocketEnabled || !pocketSensorRegistered && pocketCountdownJob == null)) {
+        if (newSettings.pocketEnabled && (!previous.pocketEnabled || (!pocketSensorRegistered && pocketCountdownJob == null))) {
             armPocketModule(newSettings.armingCountdownSeconds)
         } else if (!newSettings.pocketEnabled) {
             disarmPocketModule()
@@ -283,8 +310,10 @@ class SecurityGuardService : Service() {
             updateForegroundNotification()
         }
         serviceScope.launch(Dispatchers.IO) {
-            app.preferences.resetFailedAttempts()
-            GuardRuntimeState.update { it.copy(consecutiveFailedAttempts = 0) }
+            app.preferences.resetAllFailedAttempts()
+            GuardRuntimeState.update {
+                it.copy(failedPinCount = 0, failedFingerprintCount = 0)
+            }
         }
     }
 
@@ -295,15 +324,21 @@ class SecurityGuardService : Service() {
         unlockSessionReportId = null
 
         if (currentSettings.wtmpCaptureOnUnlock) {
+            val nth = currentSettings.captureEveryNthUnlock.coerceAtLeast(1)
+            val keepLimit = currentSettings.autoCleanupLimit
             serviceScope.launch(Dispatchers.IO) {
-                val photoPath = HeadlessCameraCapture.captureFrontSelfie(this@SecurityGuardService)
-                val reportId = app.repository.insertReport(
-                    eventType = SecurityEventType.UNLOCKED,
-                    photoPath = photoPath,
-                    detailSummary = "Device unlocked (session tracking active)",
-                    keepLimit = currentSettings.autoCleanupLimit
-                )
-                unlockSessionReportId = reportId
+                val unlockCount = app.preferences.incrementSuccessfulUnlockCount()
+                if (unlockCount % nth == 0) {
+                    val photoPath = HeadlessCameraCapture.captureFrontSelfie(this@SecurityGuardService)
+                    val cadenceNote = if (nth == 1) "Device unlocked" else "Device unlocked (every ${nth}th unlock)"
+                    val reportId = app.repository.insertReport(
+                        eventType = SecurityEventType.UNLOCKED,
+                        photoPath = photoPath,
+                        detailSummary = cadenceNote,
+                        keepLimit = keepLimit
+                    )
+                    unlockSessionReportId = reportId
+                }
             }
         }
     }
@@ -482,7 +517,6 @@ class SecurityGuardService : Service() {
                 linearAccelExceedStartMs = 0L
             }
         } else {
-            // Reset timer on brief knocks or vibration gaps
             linearAccelExceedStartMs = 0L
         }
     }
@@ -673,7 +707,7 @@ class SecurityGuardService : Service() {
                 ).apply { setReferenceCounted(false) }
             }
             if (wakeLock?.isHeld == false) {
-                wakeLock?.acquire(12 * 60 * 60 * 1000L) // Safe 12h ceiling, released immediately on disarm
+                wakeLock?.acquire(12 * 60 * 60 * 1000L)
             }
             GuardRuntimeState.update { it.copy(wakeLockHeld = true) }
         } else {
@@ -739,7 +773,7 @@ class SecurityGuardService : Service() {
 
         val runtime = GuardRuntimeState.state.value
         val activeLabels = buildList {
-            if (settings.wtmpEnabled) add("WTMP")
+            if (settings.wtmpEnabled) add("Intruder")
             if (settings.pickupEnabled) add("Pickup")
             if (settings.chargerEnabled) add("Charger")
             if (settings.pocketEnabled) add("Pocket")
@@ -748,13 +782,19 @@ class SecurityGuardService : Service() {
         val title = when (runtime.alarmState) {
             AlarmState.RINGING -> getString(R.string.notif_alarm_title)
             AlarmState.GRACE_PERIOD -> "Grace Period (${runtime.graceSecondsRemaining}s)"
-            AlarmState.IDLE -> getString(R.string.notif_guard_title)
+            AlarmState.IDLE -> if (settings.discreetNotification) {
+                getString(R.string.notif_discreet_title)
+            } else {
+                getString(R.string.notif_guard_title)
+            }
         }
 
         val contentText = when (runtime.alarmState) {
             AlarmState.RINGING -> "Unlock device or tap Disarm to silence siren."
             AlarmState.GRACE_PERIOD -> "Unlock now to cancel alarm."
-            AlarmState.IDLE -> if (activeLabels.isEmpty()) {
+            AlarmState.IDLE -> if (settings.discreetNotification) {
+                getString(R.string.notif_discreet_body)
+            } else if (activeLabels.isEmpty()) {
                 "Initializing security monitors"
             } else {
                 "Armed: ${activeLabels.joinToString(" • ")}"
@@ -769,6 +809,10 @@ class SecurityGuardService : Service() {
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(
+                if (settings.discreetNotification) NotificationCompat.VISIBILITY_SECRET
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
 
         if (runtime.alarmState != AlarmState.IDLE) {
             val disarmPendingIntent = PendingIntent.getService(
@@ -832,8 +876,10 @@ class SecurityGuardService : Service() {
 
         const val ACTION_SYNC_MODULES = "com.example.security.ACTION_SYNC_MODULES"
         const val ACTION_DISARM_ALARM = "com.example.security.ACTION_DISARM_ALARM"
-        const val ACTION_CAPTURE_FAILED_UNLOCK = "com.example.security.ACTION_CAPTURE_FAILED_UNLOCK"
+        const val ACTION_CAPTURE_FAILED_PIN = "com.example.security.ACTION_CAPTURE_FAILED_PIN"
+        const val ACTION_RECORD_FINGERPRINT_FAILURE = "com.example.security.ACTION_RECORD_FINGERPRINT_FAILURE"
         const val EXTRA_FAILED_ATTEMPTS = "extra_failed_attempts"
+        const val EXTRA_FAILURE_SOURCE = "extra_failure_source"
 
         fun syncWithService(context: Context, anyModuleEnabled: Boolean) {
             val intent = Intent(context, SecurityGuardService::class.java).apply {
@@ -842,7 +888,6 @@ class SecurityGuardService : Service() {
             if (anyModuleEnabled) {
                 context.startForegroundService(intent)
             } else {
-                // Stop service if running; Preferences flow also triggers stopSelf()
                 context.stopService(intent)
             }
         }
@@ -853,6 +898,20 @@ class SecurityGuardService : Service() {
                 action = ACTION_DISARM_ALARM
             }
             runCatching { context.startService(intent) }
+        }
+
+        fun recordFingerprintFailure(context: Context, source: String) {
+            val intent = Intent(context, SecurityGuardService::class.java).apply {
+                action = ACTION_RECORD_FINGERPRINT_FAILURE
+                putExtra(EXTRA_FAILURE_SOURCE, source)
+            }
+            runCatching {
+                if (GuardRuntimeState.state.value.isServiceRunning) {
+                    context.startService(intent)
+                } else {
+                    context.startForegroundService(intent)
+                }
+            }
         }
     }
 }

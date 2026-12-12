@@ -12,8 +12,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Monitors failed and successful device lock-screen authentication attempts locally.
- * Increments consecutive failure count on onPasswordFailed and resets on onPasswordSucceeded.
+ * Monitors failed and successful lock-screen PIN / Pattern / Password unlock attempts locally.
+ * Uses an independent failedPinCount counter compared strictly against pinAttemptThreshold.
+ * Resets failed counters on onPasswordSucceeded().
  */
 class GuardDeviceAdminReceiver : DeviceAdminReceiver() {
 
@@ -28,19 +29,23 @@ class GuardDeviceAdminReceiver : DeviceAdminReceiver() {
                 val settings = app.preferences.getSettingsSnapshot()
                 if (!settings.wtmpEnabled) return@launch
 
-                val consecutiveCount = app.preferences.incrementFailedAttempts()
+                val failedPinCount = app.preferences.incrementFailedPinAttempts()
                 GuardRuntimeState.update {
-                    it.copy(consecutiveFailedAttempts = consecutiveCount)
+                    it.copy(failedPinCount = failedPinCount)
                 }
 
-                Log.i(TAG, "Failed unlock detected ($consecutiveCount / ${settings.wrongAttemptThreshold})")
+                Log.i(TAG, "Failed PIN attempt ($failedPinCount / ${settings.pinAttemptThreshold})")
 
-                if (consecutiveCount >= settings.wrongAttemptThreshold) {
+                if (failedPinCount >= settings.pinAttemptThreshold) {
                     val triggerIntent = Intent(context, SecurityGuardService::class.java).apply {
-                        action = SecurityGuardService.ACTION_CAPTURE_FAILED_UNLOCK
-                        putExtra(SecurityGuardService.EXTRA_FAILED_ATTEMPTS, consecutiveCount)
+                        action = SecurityGuardService.ACTION_CAPTURE_FAILED_PIN
+                        putExtra(SecurityGuardService.EXTRA_FAILED_ATTEMPTS, failedPinCount)
                     }
-                    context.startForegroundService(triggerIntent)
+                    runCatching {
+                        context.startForegroundService(triggerIntent)
+                    }.onFailure {
+                        Log.e(TAG, "Could not start foreground service for failed PIN", it)
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error handling onPasswordFailed", e)
@@ -56,8 +61,10 @@ class GuardDeviceAdminReceiver : DeviceAdminReceiver() {
         receiverScope.launch {
             try {
                 val app = context.applicationContext as? GuardApplication ?: return@launch
-                app.preferences.resetFailedAttempts()
-                GuardRuntimeState.update { it.copy(consecutiveFailedAttempts = 0) }
+                app.preferences.resetAllFailedAttempts()
+                GuardRuntimeState.update {
+                    it.copy(failedPinCount = 0, failedFingerprintCount = 0)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Error handling onPasswordSucceeded", e)
             } finally {

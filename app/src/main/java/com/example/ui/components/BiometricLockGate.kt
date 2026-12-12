@@ -54,6 +54,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun BiometricLockGate(
     onAuthenticated: () -> Unit,
+    onAuthenticationFailedAttempt: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -93,7 +94,8 @@ fun BiometricLockGate(
                             }
 
                             override fun onAuthenticationFailed() {
-                                errorMessage = "Authentication failed. Try again."
+                                errorMessage = "Biometric not recognized. Attempt logged."
+                                onAuthenticationFailedAttempt()
                             }
                         }
                     )

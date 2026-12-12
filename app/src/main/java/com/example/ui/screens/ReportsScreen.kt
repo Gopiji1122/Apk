@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -8,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -54,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -89,6 +92,22 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private enum class ReportFilter(val label: String) {
+    ALL("All"),
+    WRONG_PIN("Wrong PIN"),
+    FINGERPRINT("Fingerprint"),
+    ALARMS("Alarms"),
+    UNLOCKED("Unlocked");
+
+    fun matches(eventType: SecurityEventType): Boolean = when (this) {
+        ALL -> true
+        WRONG_PIN -> eventType == SecurityEventType.FAILED_PIN
+        FINGERPRINT -> eventType == SecurityEventType.FAILED_FINGERPRINT
+        ALARMS -> eventType.isAlarmEvent
+        UNLOCKED -> eventType == SecurityEventType.UNLOCKED
+    }
+}
+
 @Composable
 fun ReportsScreen(
     reports: List<SecurityReportEntity>,
@@ -96,8 +115,14 @@ fun ReportsScreen(
     onClearAllReports: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedFilter by rememberSaveable { mutableStateOf(ReportFilter.ALL) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var inspectedPhotoPath by remember { mutableStateOf<String?>(null) }
+
+    val filteredReports = remember(reports, selectedFilter) {
+        reports.filter { selectedFilter.matches(it.parsedEventType()) }
+    }
+
     val dateFormatter = remember {
         SimpleDateFormat("MMM dd, yyyy • HH:mm:ss", Locale.getDefault())
     }
@@ -153,8 +178,77 @@ fun ReportsScreen(
             }
         }
 
+        // Filter Chips Bar (All, Wrong PIN, Fingerprint, Alarms, Unlocked)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag("reports_filter_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ReportFilter.entries.forEach { filter ->
+                val isSelected = selectedFilter == filter
+                val count = remember(reports, filter) {
+                    reports.count { filter.matches(it.parsedEventType()) }
+                }
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) EmeraldDim else SurfaceCard,
+                    label = "filterBg"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) EmeraldArmed.copy(alpha = 0.6f) else BorderSubtle,
+                    label = "filterBorder"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) EmeraldArmed else TextSecondary,
+                    label = "filterText"
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .clickable { selectedFilter = filter }
+                        .testTag("report_filter_${filter.name.lowercase()}"),
+                    color = bgColor,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, borderColor)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = textColor
+                        )
+                        if (count > 0) {
+                            Text(
+                                text = "$count",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSelected) EmeraldArmed else TextMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
         if (reports.isEmpty()) {
             EmptyVaultState(
+                isFiltered = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 520.dp)
+                    .padding(32.dp)
+            )
+        } else if (filteredReports.isEmpty()) {
+            EmptyVaultState(
+                isFiltered = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 520.dp)
@@ -170,7 +264,7 @@ fun ReportsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 items(
-                    items = reports,
+                    items = filteredReports,
                     key = { it.id }
                 ) { report ->
                     ReportTimelineCard(
@@ -239,7 +333,8 @@ private fun ReportTimelineCard(
 
     val (badgeFg, badgeBg) = when (eventType) {
         SecurityEventType.FAILED_PIN -> CrimsonAlert to CrimsonDim
-        SecurityEventType.UNLOCKED -> CyanInfo to CyanDim
+        SecurityEventType.FAILED_FINGERPRINT -> CyanInfo to CyanDim
+        SecurityEventType.UNLOCKED -> EmeraldArmed to EmeraldDim
         SecurityEventType.PICKUP -> AmberWarning to AmberDim
         SecurityEventType.CHARGER -> CrimsonAlert to CrimsonDim
         SecurityEventType.POCKET -> AmberWarning to AmberDim
@@ -266,7 +361,6 @@ private fun ReportTimelineCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Private Thumbnail Preview
                 Box(
                     modifier = Modifier
                         .size(68.dp)
@@ -301,22 +395,17 @@ private fun ReportTimelineCard(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        color = badgeBg,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, badgeFg.copy(alpha = 0.35f))
                     ) {
-                        Surface(
-                            color = badgeBg,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, badgeFg.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = eventType.badgeLabel.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeFg,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        }
+                        Text(
+                            text = eventType.badgeLabel.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeFg,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(5.dp))
@@ -410,8 +499,7 @@ private fun ReportTimelineCard(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -440,7 +528,10 @@ private fun ReportTimelineCard(
 }
 
 @Composable
-private fun EmptyVaultState(modifier: Modifier = Modifier) {
+private fun EmptyVaultState(
+    isFiltered: Boolean,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.Center,
@@ -449,25 +540,29 @@ private fun EmptyVaultState(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .background(EmeraldDim, CircleShape),
+                .background(if (isFiltered) SurfaceElevated else EmeraldDim, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Outlined.VerifiedUser,
+                imageVector = if (isFiltered) Icons.Outlined.FilterList else Icons.Outlined.VerifiedUser,
                 contentDescription = null,
-                tint = EmeraldArmed,
+                tint = if (isFiltered) TextSecondary else EmeraldArmed,
                 modifier = Modifier.size(34.dp)
             )
         }
         Spacer(modifier = Modifier.height(18.dp))
         Text(
-            text = stringResource(R.string.reports_empty_title),
+            text = stringResource(
+                if (isFiltered) R.string.reports_filter_empty_title else R.string.reports_empty_title
+            ),
             style = MaterialTheme.typography.titleLarge,
             color = TextPrimary
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.reports_empty_subtitle),
+            text = stringResource(
+                if (isFiltered) R.string.reports_filter_empty_subtitle else R.string.reports_empty_subtitle
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
             textAlign = TextAlign.Center

@@ -20,10 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.FlashlightOn
-import androidx.compose.material.icons.outlined.NoPhotography
-import androidx.compose.material.icons.outlined.PhotoCameraFront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,7 +44,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.GuardSettings
-import com.example.data.PickupSensitivity
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CrimsonAlert
@@ -60,16 +55,16 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+/**
+ * Tab 4 — General App Settings only:
+ * Grace Period (0s/2s/3s), Discreet Notification, Biometric App Lock,
+ * Auto-Cleanup Retention, and Deactivate Device Admin & Uninstall helper.
+ */
 @Composable
 fun SettingsScreen(
     settings: GuardSettings,
-    onWrongAttemptThresholdChange: (Int) -> Unit,
-    onCaptureOnUnlockChange: (Boolean) -> Unit,
-    onArmingCountdownChange: (Int) -> Unit,
-    onPickupSensitivityChange: (PickupSensitivity) -> Unit,
     onGracePeriodChange: (Int) -> Unit,
-    onSelfieOnAlarmChange: (Boolean) -> Unit,
-    onTorchFlashChange: (Boolean) -> Unit,
+    onDiscreetNotificationChange: (Boolean) -> Unit,
     onBiometricLockChange: (Boolean) -> Unit,
     onAutoCleanupLimitChange: (Int) -> Unit,
     onDeactivateAdminAndUninstall: () -> Unit,
@@ -109,62 +104,19 @@ fun SettingsScreen(
                     color = TextPrimary
                 )
                 Text(
-                    text = "All policies enforced strictly on-device",
+                    text = stringResource(R.string.settings_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
             }
         }
 
-        // Section 1: Intruder Capture (WTMP)
-        item(key = "section_wtmp") {
+        // Section 1: General Protection & Discreet Mode
+        item(key = "section_general") {
             SettingsGroupCard(
-                title = stringResource(R.string.settings_section_wtmp),
+                title = stringResource(R.string.settings_section_general),
                 modifier = Modifier.widthIn(max = 640.dp)
             ) {
-                SegmentedOptionRow(
-                    title = stringResource(R.string.settings_wrong_attempts),
-                    subtitle = stringResource(R.string.settings_wrong_attempts_desc),
-                    options = listOf(1 to "1", 2 to "2", 3 to "3", 5 to "5"),
-                    selectedValue = settings.wrongAttemptThreshold,
-                    onSelect = onWrongAttemptThresholdChange,
-                    testTagPrefix = "setting_wrong_attempts"
-                )
-                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_capture_unlock),
-                    subtitle = stringResource(R.string.settings_capture_unlock_desc),
-                    checked = settings.wtmpCaptureOnUnlock,
-                    onCheckedChange = onCaptureOnUnlockChange,
-                    testTag = "setting_capture_unlock_switch"
-                )
-            }
-        }
-
-        // Section 2: Alarm & Motion Engine
-        item(key = "section_alarm") {
-            SettingsGroupCard(
-                title = stringResource(R.string.settings_section_alarm),
-                modifier = Modifier.widthIn(max = 640.dp)
-            ) {
-                SegmentedOptionRow(
-                    title = stringResource(R.string.settings_arming_countdown),
-                    subtitle = stringResource(R.string.settings_arming_countdown_desc),
-                    options = listOf(5 to "5s", 10 to "10s"),
-                    selectedValue = settings.armingCountdownSeconds,
-                    onSelect = onArmingCountdownChange,
-                    testTagPrefix = "setting_countdown"
-                )
-                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
-                SegmentedOptionRow(
-                    title = stringResource(R.string.settings_pickup_sensitivity),
-                    subtitle = stringResource(R.string.settings_pickup_sensitivity_desc),
-                    options = PickupSensitivity.entries.map { it to it.label },
-                    selectedValue = settings.pickupSensitivity,
-                    onSelect = onPickupSensitivityChange,
-                    testTagPrefix = "setting_sensitivity"
-                )
-                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
                 SegmentedOptionRow(
                     title = stringResource(R.string.settings_grace_period),
                     subtitle = stringResource(R.string.settings_grace_period_desc),
@@ -175,24 +127,16 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
                 SettingsToggleRow(
-                    title = stringResource(R.string.settings_selfie_on_alarm),
-                    subtitle = stringResource(R.string.settings_selfie_on_alarm_desc),
-                    checked = settings.selfieOnAlarm,
-                    onCheckedChange = onSelfieOnAlarmChange,
-                    testTag = "setting_selfie_alarm_switch"
-                )
-                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 12.dp))
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_torch_flash),
-                    subtitle = stringResource(R.string.settings_torch_flash_desc),
-                    checked = settings.torchFlashOnAlarm,
-                    onCheckedChange = onTorchFlashChange,
-                    testTag = "setting_torch_flash_switch"
+                    title = stringResource(R.string.settings_discreet_notif),
+                    subtitle = stringResource(R.string.settings_discreet_notif_desc),
+                    checked = settings.discreetNotification,
+                    onCheckedChange = onDiscreetNotificationChange,
+                    testTag = "setting_discreet_notif_switch"
                 )
             }
         }
 
-        // Section 3: Privacy & Vault
+        // Section 2: Privacy & Vault
         item(key = "section_privacy") {
             SettingsGroupCard(
                 title = stringResource(R.string.settings_section_privacy),
@@ -222,7 +166,7 @@ fun SettingsScreen(
             }
         }
 
-        // Section 4: Deactivate Device Admin & Uninstall Helper
+        // Section 3: Deactivate Device Admin & Uninstall Helper
         item(key = "section_danger") {
             Surface(
                 modifier = Modifier

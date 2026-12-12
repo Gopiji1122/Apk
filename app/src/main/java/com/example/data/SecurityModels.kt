@@ -1,11 +1,15 @@
 package com.example.data
 
 enum class SecurityEventType(val code: String, val badgeLabel: String) {
-    FAILED_PIN("FAILED_PIN", "Failed PIN"),
+    FAILED_PIN("FAILED_PIN", "Wrong PIN"),
+    FAILED_FINGERPRINT("FAILED_FINGERPRINT", "Fingerprint"),
     UNLOCKED("UNLOCKED", "Unlocked"),
     PICKUP("PICKUP", "Pickup"),
     CHARGER("CHARGER", "Charger"),
     POCKET("POCKET", "Pocket");
+
+    val isAlarmEvent: Boolean
+        get() = this == PICKUP || this == CHARGER || this == POCKET
 
     companion object {
         fun fromCode(code: String): SecurityEventType =
@@ -51,9 +55,11 @@ data class GuardSettings(
     val chargerEnabled: Boolean = false,
     val pocketEnabled: Boolean = false,
 
-    // WTMP options
+    // Intruder Selfie (WTMP) independent attempt thresholds & unlock options
+    val pinAttemptThreshold: Int = 2,
+    val fingerprintAttemptThreshold: Int = 3,
     val wtmpCaptureOnUnlock: Boolean = false,
-    val wrongAttemptThreshold: Int = 1,
+    val captureEveryNthUnlock: Int = 1,
 
     // Alarm & sensor options
     val armingCountdownSeconds: Int = 5,
@@ -62,12 +68,16 @@ data class GuardSettings(
     val selfieOnAlarm: Boolean = true,
     val torchFlashOnAlarm: Boolean = true,
 
-    // Privacy & vault options
+    // General app settings
     val biometricLockEnabled: Boolean = false,
-    val autoCleanupLimit: Int = 50
+    val autoCleanupLimit: Int = 50,
+    val discreetNotification: Boolean = false
 ) {
     val activeModuleCount: Int
         get() = listOf(wtmpEnabled, pickupEnabled, chargerEnabled, pocketEnabled).count { it }
+
+    val activeAlarmCount: Int
+        get() = listOf(pickupEnabled, chargerEnabled, pocketEnabled).count { it }
 
     val anyModuleEnabled: Boolean
         get() = wtmpEnabled || pickupEnabled || chargerEnabled || pocketEnabled

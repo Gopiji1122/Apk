@@ -56,6 +56,8 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
         _permissions.value = PermissionHelper.checkAll(app)
     }
 
+    // ---- 4 Independent Module Toggles ----
+
     fun toggleWtmp(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setWtmpEnabled(enabled)
@@ -93,13 +95,43 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
         SecurityGuardService.sendDisarm(app)
     }
 
+    // ---- Intruder Capture (WTMP) Triggers ----
+
+    fun setPinAttemptThreshold(threshold: Int) {
+        viewModelScope.launch { preferences.setPinAttemptThreshold(threshold) }
+    }
+
+    fun setFingerprintAttemptThreshold(threshold: Int) {
+        viewModelScope.launch { preferences.setFingerprintAttemptThreshold(threshold) }
+    }
+
     fun setWtmpCaptureOnUnlock(enabled: Boolean) {
         viewModelScope.launch { preferences.setWtmpCaptureOnUnlock(enabled) }
     }
 
-    fun setWrongAttemptThreshold(threshold: Int) {
-        viewModelScope.launch { preferences.setWrongAttemptThreshold(threshold) }
+    fun setCaptureEveryNthUnlock(nth: Int) {
+        viewModelScope.launch { preferences.setCaptureEveryNthUnlock(nth) }
     }
+
+    // ---- In-App Biometric Gate Tracking ----
+
+    fun onBiometricGateFailure() {
+        viewModelScope.launch {
+            val settings = preferences.getSettingsSnapshot()
+            if (settings.wtmpEnabled) {
+                SecurityGuardService.recordFingerprintFailure(app, "App lock biometric")
+            }
+        }
+    }
+
+    fun onBiometricGateSuccess() {
+        viewModelScope.launch {
+            preferences.resetFailedFingerprintAttempts()
+            GuardRuntimeState.update { it.copy(failedFingerprintCount = 0) }
+        }
+    }
+
+    // ---- Alarm Options ----
 
     fun setArmingCountdownSeconds(seconds: Int) {
         viewModelScope.launch { preferences.setArmingCountdownSeconds(seconds) }
@@ -107,10 +139,6 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPickupSensitivity(sensitivity: PickupSensitivity) {
         viewModelScope.launch { preferences.setPickupSensitivity(sensitivity) }
-    }
-
-    fun setGracePeriodSeconds(seconds: Int) {
-        viewModelScope.launch { preferences.setGracePeriodSeconds(seconds) }
     }
 
     fun setSelfieOnAlarm(enabled: Boolean) {
@@ -121,8 +149,18 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferences.setTorchFlashOnAlarm(enabled) }
     }
 
+    // ---- General App Settings ----
+
+    fun setGracePeriodSeconds(seconds: Int) {
+        viewModelScope.launch { preferences.setGracePeriodSeconds(seconds) }
+    }
+
     fun setBiometricLockEnabled(enabled: Boolean) {
         viewModelScope.launch { preferences.setBiometricLockEnabled(enabled) }
+    }
+
+    fun setDiscreetNotification(enabled: Boolean) {
+        viewModelScope.launch { preferences.setDiscreetNotification(enabled) }
     }
 
     fun setAutoCleanupLimit(limit: Int) {
@@ -131,6 +169,8 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
             repository.pruneBeyondLimit(limit)
         }
     }
+
+    // ---- Reports ----
 
     fun deleteReport(id: Long) {
         viewModelScope.launch { repository.deleteReport(id) }
@@ -142,7 +182,6 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deactivateDeviceAdminAndUninstall() {
         viewModelScope.launch {
-            // Turn off all modules cleanly before revoking Device Admin
             preferences.setWtmpEnabled(false)
             preferences.setPickupEnabled(false)
             preferences.setChargerEnabled(false)
